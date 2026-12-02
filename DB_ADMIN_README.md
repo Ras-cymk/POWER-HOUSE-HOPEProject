@@ -181,6 +181,7 @@ Each addendum below belongs to **one task** and can be read on its own. New task
 | [S1-DBA-06](#addendum-s1-dba-06-logged-in-user-in-the-audit-trail) | S1-DBA-06 | `20261103000100_audit_user_logged_in_name.sql`, `db/test_audit_user.py` | `audit_user()`, `audit_log.action_by`, stamps |
 | [S2-DBA-01](#addendum-s2-dba-01-customer-and-product-views-and-indexes) | S2-DBA-01 | `20261104000100_customer_product_indexes.sql` | `customer_active`, `product_active`, search and price indexes |
 | [S2-DBA-02](#addendum-s2-dba-02-current-price-as-of-a-given-date) | S2-DBA-02 | `20261104000200_price_as_of.sql` | `price_as_of()`, `product_current_price` |
+| [S2-DBA-03](#addendum-s2-dba-03-validation-constraints-payterm-unit) | S2-DBA-03 | `20261105000100_require_payterm_and_unit.sql` | `pay_ck`, `unit_ck`, required `payterm` and `unit` |
 
 ---
 
@@ -988,3 +989,158 @@ $$;
 - Price logic lives in the database. Do not rewrite it in app code.
 
 ## END OF ADDENDUM S2-DBA-02
+
+
+---
+
+## ADDENDUM S2-DBA-03: Validation constraints (payterm, unit)
+
+**Task:** Validation constraints (payTerms, unit).
+**For:** the DB Admin (apply and test), and Developers building the customer and product forms (S2-DEV-02, S2-DEV-05).
+
+### Before you start
+
+- S1-DBA-02 is applied.
+- `python db/migrate.py status` shows `20261105000100_require_payterm_and_unit.sql` as `applied`.
+
+### The rules
+
+| Column | Allowed values | Required? | Enforced by |
+|---|---|---|---|
+| `customer.payterm` | `COD`, `30D`, `45D` | Yes (this task) | `pay_ck` (value rule, from S1-DBA-02) and `NOT NULL` (this task) |
+| `product.unit` | `pc`, `ea`, `mtr`, `pkg`, `ltr` | Yes (this task) | `unit_ck` (value rule, from S1-DBA-02) and `NOT NULL` (this task) |
+
+What this task changes: both columns were allowed to be empty, because a CHECK lets an empty value through. They are now required.
+
+The values are **exact**. Capitals matter (`cod` is refused, and so is `pcs`), spaces are not trimmed, and the columns hold at most 3 characters.
+
+### For Developers: the forms
+
+Use drop-downs with exactly these values, so users cannot type something else. The labels shown on screen are yours to choose, for example:
+
+| Stored value | Label on screen |
+|---|---|
+| `COD` | Cash on delivery |
+| `30D` | Net 30 |
+| `45D` | Net 45 |
+| `pc` | Piece |
+| `ea` | Each |
+| `mtr` | Meter |
+| `pkg` | Package |
+| `ltr` | Liter |
+
+The guide's screenshots and the prototype also show terms and units that the database does **not** allow (`Net 15`, `Prepaid`, `pcs`, `can`, `pair`). Follow the database list above, not the prototype's.
+
+Clean the value in the server before saving:
+
+```js
+const payterm = String(body.payterm || '').trim().toUpperCase();   // COD, 30D, 45D
+const unit    = String(body.unit    || '').trim().toLowerCase();   // pc, ea, mtr, pkg, ltr
+```
+
+Check in the app first and show a friendly message. The database is the safety net. If a bad value still reaches it, the error looks like this:
+
+```js
+try {
+  await db.query('insert into customer (custno, custname, address, payterm) values ($1, $2, $3, $4)', [...]);
+} catch (e) {
+  if (e.code === '23514' && e.constraint === 'pay_ck')  return fieldError('payterm', 'Choose COD, 30D or 45D.');
+  if (e.code === '23514' && e.constraint === 'unit_ck') return fieldError('unit', 'Choose a valid unit.');
+  if (e.code === '23502') return fieldError(e.column, 'This field is required.');
+  if (e.code === '22001') return fieldError(null, 'A value is too long.');
+  throw e;
+}
+```
+
+| Error code | Meaning |
+|---|---|
+| `23514` | The value is not in the allowed list. `e.constraint` names the rule (`pay_ck` or `unit_ck`). |
+| `23502` | The value is missing. `e.column` names the column. |
+| `22001` | The value is longer than the column allows (3 characters) |
+
+### Check it worked (DB Admin)
+
+**1. The rules and the required settings.**
+
+```sql
+select conrelid::regclass as table_name, conname, pg_get_constraintdef(oid) as rule
+from pg_constraint where conname in ('pay_ck', 'unit_ck');            -- 2 rows
+
+select table_name, column_name, is_nullable
+from information_schema.columns
+where table_schema = 'public'
+  and ((table_name = 'customer' and column_name = 'payterm')
+    or (table_name = 'product'  and column_name = 'unit'));           -- is_nullable = NO for both
+```
+
+**2. Try good and bad values.** This block tries each value on a throwaway row and cancels itself, so nothing is saved. Run it as one block:
+
+```sql
+do $$
+declare
+    cand   text;
+    result text := '';
+    n      int  := 0;
+begin
+    foreach cand in array array['COD', '30D', '45D', 'cod', '60D', 'Net 30', ' COD', '', null]
+    loop
+        n := n + 1;
+        begin
+            insert into customer (custno, custname, address, payterm) values ('Z' || n, 'Test', 'Test', cand);
+            result := result || E'\ncustomer payterm ' || quote_nullable(cand) || ' -> accepted';
+        exception
+            when check_violation then
+                result := result || E'\ncustomer payterm ' || quote_nullable(cand) || ' -> REFUSED (not an allowed value)';
+            when not_null_violation then
+                result := result || E'\ncustomer payterm ' || quote_nullable(cand) || ' -> REFUSED (required)';
+            when string_data_right_truncation then
+                result := result || E'\ncustomer payterm ' || quote_nullable(cand) || ' -> REFUSED (too long)';
+        end;
+    end loop;
+
+    n := 0;
+    foreach cand in array array['pc', 'ea', 'mtr', 'pkg', 'ltr', 'PC', 'pcs', 'can', 'pair', '', null]
+    loop
+        n := n + 1;
+        begin
+            insert into product (prodcode, description, unit) values ('ZT' || n, 'Test', cand);
+            result := result || E'\nproduct unit ' || quote_nullable(cand) || ' -> accepted';
+        exception
+            when check_violation then
+                result := result || E'\nproduct unit ' || quote_nullable(cand) || ' -> REFUSED (not an allowed value)';
+            when not_null_violation then
+                result := result || E'\nproduct unit ' || quote_nullable(cand) || ' -> REFUSED (required)';
+            when string_data_right_truncation then
+                result := result || E'\nproduct unit ' || quote_nullable(cand) || ' -> REFUSED (too long)';
+        end;
+    end loop;
+
+    raise exception E'TEST RESULT (rolled back, nothing saved):%', result;
+end;
+$$;
+```
+
+**Expected:** `COD`, `30D`, `45D`, `pc`, `ea`, `mtr`, `pkg` and `ltr` are accepted. `cod`, `60D`, the empty value, `PC`, `pcs` and `can` are refused as not allowed. `Net 30`, ` COD` and `pair` are refused as too long. `NULL` is refused as required. The editor shows the message as an error. That is intended. If the NULL lines say `accepted`, the migration is not applied yet.
+
+### Good to know
+
+- **Adding a new term or unit later** (say `60D`) needs a new migration that drops and recreates `pay_ck` or `unit_ck` with the longer list. Tell the DB Admin first, and update the drop-down at the same time.
+- **Longer codes need a wider column.** `payterm` and `unit` hold 3 characters, so a code like `NET30` needs the column widened in the same migration.
+- **The lists are written in two places** (the database rule and the form's drop-down). They must be changed together. If the team wants a single source, the DB Admin can move the lists into small lookup tables that the forms read.
+- **Other fields are not covered by this task.** `custname`, `address` and `description` can still be empty. Ask for a separate task if the team wants them required.
+
+### Common errors (S2-DBA-03)
+
+| Error says | Cause |
+|---|---|
+| `column "payterm" of relation "customer" contains null values` (or `unit` of `product`) | A row has no value. Fix that row, then apply the migration again. |
+| violates check constraint `pay_ck` or `unit_ck` | The value is not in the allowed list. Check capitals and spaces. |
+| `null value in column "payterm"` or `"unit"` violates not-null constraint | The form sent no value. Make the field required in the form. |
+| `value too long for type character varying(3)` | The value has more than 3 characters |
+
+### Rules (S2-DBA-03)
+
+- Never edit a migration after it is merged. Fix a mistake with a new one.
+- Keep the form's drop-down lists and the database rules identical.
+
+## END OF ADDENDUM S2-DBA-03
