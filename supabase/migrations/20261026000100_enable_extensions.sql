@@ -1,1 +1,0 @@
-CREATE extension IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
