@@ -183,6 +183,7 @@ Each addendum below belongs to **one task** and can be read on its own. New task
 | [S2-DBA-02](#addendum-s2-dba-02-current-price-as-of-a-given-date) | S2-DBA-02 | `20261104000200_price_as_of.sql` | `price_as_of()`, `product_current_price` |
 | [S2-DBA-03](#addendum-s2-dba-03-validation-constraints-payterm-unit) | S2-DBA-03 | `20261105000100_require_payterm_and_unit.sql` | `pay_ck`, `unit_ck`, required `payterm` and `unit` |
 | [S2-DBA-04](#addendum-s2-dba-04-child-record-delete-checks-for-customer-and-product) | S2-DBA-04 | `20261105000200_child_delete_check_errors.sql` | `trg_check_children()`, delete-check indexes |
+| [S2-DBA-05](#addendum-s2-dba-05-demo-data-for-customer-product-price-history) | S2-DBA-05 | `20261106000100_demo_data_customer_product_price.sql` | Demo customers, products and price history |
 
 ---
 
@@ -1360,3 +1361,75 @@ If the refusals show `[P0001]` instead of `[23503]`, the migration is not applie
 - The app must show the reason. A silent failure on the Delete button looks like a bug.
 
 ## END OF ADDENDUM S2-DBA-04
+
+
+---
+
+## ADDENDUM S2-DBA-05: Demo data for customer, product, price history
+
+**Task:** Demo data for customer, product, price history.
+**For:** the DB Admin (apply and check). Testers use `SPRINT2_TEST_DATA_ASSUMPTIONS.md`.
+
+### Before you start
+
+- S2-DBA-03 and S2-DBA-04 are applied.
+- `python db/migrate.py status` shows `20261106000100_demo_data_customer_product_price.sql` as `applied`.
+
+### What it adds
+
+The sample data stays as the base. This file adds only the cases the sample data cannot show:
+
+| Case | Added |
+|---|---|
+| Deleted customer and product (Restore, Inactive tab) | `D0004`, `DM0004` |
+| Customers and products that can be deleted | `D0001` to `D0003`, `D0005` to `D0008`, `DM0006`, `DM0008` |
+| A product with no price (dash) | `DM0004`, `DM0006` |
+| A future-dated price | `DM0001` (14.50 from 2027-01-01) |
+| A product with several prices, one deleted | `DM0007` |
+| Units `ltr`, `pkg`, `mtr` | `DM0003`, `DM0004` and `DM0008`, `DM0005` |
+| `%` and `_` in a name (search escaping) | `D0006`, `D0007` |
+| Longest allowed values | `D0008` (name 20, address 50), `DM0008` (description 30) |
+
+Codes start with `D` and `DM` so they are easy to tell apart from the sample data. All names are fictional. No sales are added.
+
+### Check it worked (right after applying)
+
+```sql
+select 'customers' as what, count(*) filter (where not is_deleted) as active,
+       count(*) filter (where is_deleted) as inactive, count(*) as total from customer
+union all
+select 'products', count(*) filter (where not is_deleted), count(*) filter (where is_deleted), count(*) from product
+union all
+select 'price rows', count(*) filter (where not is_deleted), count(*) filter (where is_deleted), count(*) from pricehist;
+```
+
+Expected: customers **89 / 1 / 90**, products **64 / 1 / 65**, price rows **89 / 1 / 90**. These numbers only hold until someone changes the data.
+
+```sql
+select price_as_of('DM0001', '2026-11-05') as widget_now,        -- 13.75
+       price_as_of('DM0001', '2027-01-01') as widget_2027,       -- 14.50
+       price_as_of('DM0007', '2026-11-05') as test_item,         -- 12.00 (the deleted 99.00 is ignored)
+       price_as_of('DM0006', '2026-11-05') as no_price;          -- NULL
+```
+
+### Good to know
+
+- **Rows cannot be hard-deleted**, so these rows stay. Keep the demo set small, and add more only through a new migration.
+- **The future price goes stale.** After 2027-01-01, `DM0001`'s current price becomes 14.50, and the Testers' expected values change.
+- **The guide's names and values were adjusted** to what the database allows: Prepaid became `COD`, Net 15 became `30D`, "can" became `ltr`, "pair" became `pkg`, "pcs" became `pc`, "meter" became `mtr`.
+- **The stamp reads `system`** (like the sample data), because the file sets the audit name for its own transaction.
+
+### Common errors (S2-DBA-05)
+
+| Error says | Cause |
+|---|---|
+| violates check constraint `pay_ck` or `unit_ck` | A value outside the allowed list |
+| `null value in column "payterm"` (or `unit`) | A row has no value (S2-DBA-03 makes them required) |
+| The counts differ from the table above | Someone changed the data after the file was applied |
+
+### Rules (S2-DBA-05)
+
+- Never edit a migration after it is merged. Fix a mistake with a new one.
+- Never put real people or real company data in demo data.
+
+## END OF ADDENDUM S2-DBA-05
