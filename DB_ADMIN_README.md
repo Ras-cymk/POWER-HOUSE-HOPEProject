@@ -182,6 +182,7 @@ Each addendum below belongs to **one task** and can be read on its own. New task
 | [S2-DBA-01](#addendum-s2-dba-01-customer-and-product-views-and-indexes) | S2-DBA-01 | `20261104000100_customer_product_indexes.sql` | `customer_active`, `product_active`, search and price indexes |
 | [S2-DBA-02](#addendum-s2-dba-02-current-price-as-of-a-given-date) | S2-DBA-02 | `20261104000200_price_as_of.sql` | `price_as_of()`, `product_current_price` |
 | [S2-DBA-03](#addendum-s2-dba-03-validation-constraints-payterm-unit) | S2-DBA-03 | `20261105000100_require_payterm_and_unit.sql` | `pay_ck`, `unit_ck`, required `payterm` and `unit` |
+| [S2-DBA-04](#addendum-s2-dba-04-child-record-delete-checks-for-customer-and-product) | S2-DBA-04 | `20261105000200_child_delete_check_errors.sql` | `trg_check_children()`, delete-check indexes |
 
 ---
 
@@ -1144,3 +1145,218 @@ $$;
 - Keep the form's drop-down lists and the database rules identical.
 
 ## END OF ADDENDUM S2-DBA-03
+
+
+---
+
+## ADDENDUM S2-DBA-04: Child-record delete checks for customer and product
+
+**Task:** Verify child-record delete checks for customer and product.
+**For:** the DB Admin (apply and test), and Developers building customer and product soft delete (S2-DEV-03, S2-DEV-06).
+
+### Before you start
+
+- S1-DBA-02 and S2-DBA-01 are applied.
+- `python db/migrate.py status` shows `20261105000200_child_delete_check_errors.sql` as `applied`.
+
+### The rules (already in the database)
+
+A row is "deleted" by setting `is_deleted = true`. The database refuses that while the row still has **active** (not deleted) child rows:
+
+| Parent | Refused while it has active | Allowed when |
+|---|---|---|
+| `customer` | sales | it has no sales, or all of them are deleted |
+| `product` | sale lines **or** prices | it has no sale lines and no prices, or all of them are deleted |
+
+Restoring is never blocked. Hard deletes (`DELETE`) are always refused.
+
+### What this task changes
+
+| Change | Why |
+|---|---|
+| The refusal now has error code `23503` and the constraint name `has_active_children` | Before, it was a plain `P0001` error, so the app could only recognise it by reading the message text |
+| `DETAIL` says what is blocking, e.g. `3 active sale(s) still exist for this customer.` or `26 active sale line(s) and 2 active price(s) still exist for this product.` | The screen can show a useful reason |
+| Indexes `sales_custno_ix` and `salesdetail_prodcode_ix` | The checks look up sales by customer and sale lines by product |
+
+The message text itself is unchanged: `Cannot delete customer row: 3 active related record(s) still exist.`
+
+### For Developers: showing the refusal
+
+```js
+try {
+  await withUser(pool, req.session.user.email, (db) =>
+    db.query('update customer set is_deleted = true where custno = $1', [custno])
+  );
+} catch (e) {
+  if (e.code === '23503' && e.constraint === 'has_active_children') {
+    return res.status(409).json({ ok: false, message: 'This customer cannot be deleted yet.', detail: e.detail });
+  }
+  throw e;
+}
+```
+
+- Test **both** `e.code` and `e.constraint`. `23503` is also used for ordinary foreign key errors, for example a sale for a customer that does not exist.
+- Show `e.detail` on screen so the user knows what to remove first.
+- Use `409 Conflict` for this response, not `500`.
+
+### Testing deletes: the sample data is almost all protected
+
+| | Count | Deletable right now |
+|---|---|---|
+| Customers | 82 | **1** (the other 81 have sales) |
+| Products | 57 | **0** (56 have sale lines, and all 57 have prices) |
+
+To test a successful delete, **create a new customer or product** in the screen and delete that one. For a product, delete its prices first (or create it without one).
+
+### Check it worked (DB Admin)
+
+**1. The indexes exist** (expected: 2 rows).
+
+```sql
+select indexname from pg_indexes
+where schemaname = 'public' and indexname in ('sales_custno_ix', 'salesdetail_prodcode_ix');
+```
+
+**2. Try every case.** This block creates throwaway rows, tries each case, and cancels itself, so nothing is saved. Run it as one block:
+
+```sql
+do $$
+declare
+    result text := '';
+    v_cust  text;
+    v_prod  text;
+    v_emp   text;
+begin
+    select custno   into v_cust from sales       where not is_deleted limit 1;
+    select prodcode into v_prod from salesdetail where not is_deleted limit 1;
+    select empno    into v_emp  from employee    where not is_deleted limit 1;
+
+    -- 1. a customer that has active sales
+    begin
+        update customer set is_deleted = true where custno = v_cust;
+        result := result || E'\n1  customer with sales: DELETED (wrong)';
+    exception when others then
+        result := result || E'\n1  customer with sales: refused [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 2. a customer with no sales: deleted, then restored
+    insert into customer (custno, custname, address, payterm) values ('ZC001', 'Test', 'Test', 'COD');
+    begin
+        update customer set is_deleted = true  where custno = 'ZC001';
+        update customer set is_deleted = false where custno = 'ZC001';
+        result := result || E'\n2  customer with no sales: deleted and restored (ok)';
+    exception when others then
+        result := result || E'\n2  customer with no sales: refused (wrong) [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 3. a customer whose only sale is deleted
+    insert into customer (custno, custname, address, payterm) values ('ZC002', 'Test', 'Test', 'COD');
+    insert into sales (transno, salesdate, custno, empno) values ('ZS000001', current_date, 'ZC002', v_emp);
+    begin
+        update customer set is_deleted = true where custno = 'ZC002';
+        result := result || E'\n3a customer with an active sale: DELETED (wrong)';
+    exception when others then
+        result := result || E'\n3a customer with an active sale: refused [' || SQLSTATE || ']';
+    end;
+    update sales set is_deleted = true where transno = 'ZS000001';
+    begin
+        update customer set is_deleted = true where custno = 'ZC002';
+        result := result || E'\n3b same customer after its sale is deleted: deleted (ok)';
+    exception when others then
+        result := result || E'\n3b same customer after its sale is deleted: refused (wrong) [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 4. a product that has active sale lines
+    begin
+        update product set is_deleted = true where prodcode = v_prod;
+        result := result || E'\n4  product with sale lines: DELETED (wrong)';
+    exception when others then
+        result := result || E'\n4  product with sale lines: refused [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 5. a product with a price only: refused, then allowed once the price is deleted
+    insert into product (prodcode, description, unit) values ('ZP0001', 'Test', 'pc');
+    insert into pricehist (effdate, prodcode, unitprice) values ('2026-01-01', 'ZP0001', 1.00);
+    begin
+        update product set is_deleted = true where prodcode = 'ZP0001';
+        result := result || E'\n5a product with an active price: DELETED (wrong)';
+    exception when others then
+        result := result || E'\n5a product with an active price: refused [' || SQLSTATE || ']';
+    end;
+    update pricehist set is_deleted = true where prodcode = 'ZP0001';
+    begin
+        update product set is_deleted = true where prodcode = 'ZP0001';
+        result := result || E'\n5b same product after its price is deleted: deleted (ok)';
+    exception when others then
+        result := result || E'\n5b same product after its price is deleted: refused (wrong) [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 6. a product with nothing attached
+    insert into product (prodcode, description, unit) values ('ZP0002', 'Test', 'pc');
+    begin
+        update product set is_deleted = true where prodcode = 'ZP0002';
+        result := result || E'\n6  product with nothing attached: deleted (ok)';
+    exception when others then
+        result := result || E'\n6  product with nothing attached: refused (wrong) [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 7. a real DELETE is always refused
+    begin
+        delete from customer where custno = 'ZC001';
+        result := result || E'\n7  hard delete: ALLOWED (wrong)';
+    exception when others then
+        result := result || E'\n7  hard delete: refused [' || SQLSTATE || ']';
+    end;
+
+    -- 8. known gap: a new sale line for an already-deleted product
+    insert into sales (transno, salesdate, custno, empno) values ('ZS000002', current_date, v_cust, v_emp);
+    begin
+        insert into salesdetail (transno, prodcode, quantity) values ('ZS000002', 'ZP0002', 1);
+        result := result || E'\n8  new sale line for a deleted product: accepted (known gap)';
+    exception when others then
+        result := result || E'\n8  new sale line for a deleted product: refused [' || SQLSTATE || ']';
+    end;
+
+    raise exception E'TEST RESULT (rolled back, nothing saved):%', result;
+end;
+$$;
+```
+
+**Expected** (the editor shows it as an error, which is intended):
+
+| Line | Expected |
+|---|---|
+| 1 | refused `[23503]`, with the message `Cannot delete customer row: N active related record(s) still exist.` |
+| 2 | deleted and restored (ok) |
+| 3a | refused `[23503]` |
+| 3b | deleted (ok) |
+| 4 | refused `[23503]` |
+| 5a | refused `[23503]` |
+| 5b | deleted (ok) |
+| 6 | deleted (ok) |
+| 7 | refused (the code is `P0001`) |
+| 8 | accepted (known gap) |
+
+If the refusals show `[P0001]` instead of `[23503]`, the migration is not applied yet. The rules still work, but without the clean error code.
+
+### Findings from the check
+
+1. **Every product with a price is protected.** All 57 sample products have prices, and prices count as active children. To delete a product, its prices must be deleted first, and it must have no active sale lines. The S2-DEV-06 screen should say this in plain words (use `e.detail`), or the team can decide that deleting a product also deletes its prices.
+2. **Children can still be added under a deleted parent (line 8).** The rule only guards the moment a parent is deleted. A new sale line for a deleted product, or a new sale for a deleted customer, is accepted by the database. The Sales forms (Sprint 3) should offer only active customers and products (`customer_active`, `product_active`). A database rule for this can be added as a separate task if the team wants it.
+3. **Restore is not checked** against the parent. Restoring a sale line whose product is deleted works. This is the same gap as finding 2.
+
+### Common errors (S2-DBA-04)
+
+| Error says | Cause |
+|---|---|
+| `Cannot delete customer row: N active related record(s) still exist.` | The rule working as intended. Delete or move the related rows first. |
+| `Cannot delete product row: ...` | The product still has active sale lines or prices |
+| `Hard delete/truncate not allowed on customer. Use UPDATE ... SET is_deleted = true.` (code `P0001`) | A real `DELETE` was tried. Set `is_deleted = true` instead. |
+| The test block's line 1 says `DELETED (wrong)` | The customer picked has no active sales. Not a failure of the rule. Use a customer that has sales. |
+
+### Rules (S2-DBA-04)
+
+- Never edit a migration after it is merged. Fix a mistake with a new one.
+- The app must show the reason. A silent failure on the Delete button looks like a bug.
+
+## END OF ADDENDUM S2-DBA-04
