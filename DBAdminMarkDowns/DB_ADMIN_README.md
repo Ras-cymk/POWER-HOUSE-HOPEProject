@@ -185,6 +185,7 @@ Each addendum below belongs to **one task** and can be read on its own. New task
 | [S2-DBA-04](#addendum-s2-dba-04-child-record-delete-checks-for-customer-and-product) | S2-DBA-04 | `20261105000200_child_delete_check_errors.sql` | `trg_check_children()`, delete-check indexes |
 | [S2-DBA-05](#addendum-s2-dba-05-demo-data-for-customer-product-price-history) | S2-DBA-05 | `20261106000100_demo_data_customer_product_price.sql` | Demo customers, products and price history |
 | [S2-DBA-06](#addendum-s2-dba-06-search-performance-check-and-index-tuning) | S2-DBA-06 | `db/test_search_performance.py` | Search and price-lookup performance check, index tuning |
+| [S3-DBA-01](#addendum-s3-dba-01-employee-current-job-and-department) | S3-DBA-01 | `20261109000100_employee_current_job.sql` | `employee_job_as_of()`, `employee_current_job` |
 
 ---
 
@@ -1548,3 +1549,173 @@ order by s.relname, s.indexrelname;
 - Put the result table in the PR description, so the decision is on record.
 
 ## END OF ADDENDUM S2-DBA-06
+
+
+---
+
+## ADDENDUM S3-DBA-01: Employee current job and department
+
+**Task:** Views/queries: employee current job and department.
+**For:** the DB Admin (apply and check), and Developers building the HR screens (S3-DEV-03, S3-DEV-04, S3-DEV-07).
+
+### Before you start
+
+- The base tables from S1-DBA-02 and the audit/soft-delete columns are applied.
+- `python db/migrate.py status` shows `20261109000100_employee_current_job.sql` as `applied`.
+
+### What it adds
+
+| Object | What it does |
+|---|---|
+| `employee_job_as_of(empno, date)` | The job and department that apply to one employee on one date |
+| `employee_current_job` (view) | Active employees with their job and department today |
+
+### The rule
+
+The job on a date is the row of that employee's **job history** with the **newest effective date on or before that date** (guide 3.5).
+
+| Situation | Result |
+|---|---|
+| A change starts exactly on the date | The new job (the date is included) |
+| A change is dated in the future | Ignored until its date arrives |
+| The newest job history row was soft-deleted | Ignored, so the one before it applies |
+| The date is before the employee's first job | No row (the view shows empty job columns) |
+| The employee has left (separation date) | The last job held still shows |
+| No date given | Today in the Philippines (Asia/Manila time) |
+
+The view has **no salary column on purpose.** Salary is part of the job history and is shown only to users with the View Job History right (S3-DEV-08).
+
+### For Developers: how to use it
+
+```sql
+-- Employee list for the User role (active employees, job today)
+select empno, lastname, firstname, jobdesc, deptname, job_since, hiredate, sepdate
+from employee_current_job
+where lastname ilike $1 or firstname ilike $1 or empno ilike $1
+order by lastname, firstname;
+
+-- Employee list for Admins (all rows, including deleted)
+select e.empno, e.lastname, e.firstname, e.is_deleted, e.stamp, j.jobdesc, j.deptname
+from employee e
+left join lateral employee_job_as_of(e.empno) j on true
+order by e.lastname, e.firstname;
+
+-- One employee's job and department today (profile header, S3-DEV-07)
+select * from employee_job_as_of($1);
+
+-- The same employee on any date
+select * from employee_job_as_of($1, $2);
+```
+
+Rules:
+- Show empty job columns as a dash. A newly created employee has no job until the first job history row is added.
+- Do not read salary from these objects. Read it from `jobhistory`, and only when the user has the View Job History right (`hr.jhView`).
+- Do not work out the current job in app code. Call the function, so every screen and report agrees.
+
+### Check it worked (DB Admin)
+
+**1. Every employee has a job today** (expected: `32` and `0`).
+
+```sql
+select count(*) as employees, count(*) filter (where jobcode is null) as without_job
+from employee_current_job;
+```
+
+**2. Four sample employees.**
+
+```sql
+select empno, lastname, firstname, jobcode, jobdesc, deptcode, deptname, job_since
+from employee_current_job where empno in ('00001', '00007', '00011', '00015') order by empno;
+```
+
+| empno | Name | Job | Department | Since |
+|---|---|---|---|---|
+| 00001 | Smith, John | PR2 Programmer 2 | IT Information Tech | 2010-12-01 |
+| 00007 | Jenskin, Floyd | VP Vice president | IT Information Tech | 2011-03-31 |
+| 00011 | Davis, Tom | PRES President | EXC Executive | 2010-06-30 |
+| 00015 | Zulueta, Maggie | SA1 Sales Agent 1 | BR1 Sales Branch 1 | 2010-07-05 (left 2011-03-30; the last job still shows) |
+
+**3. A job that changes over time.** Employee `00007` was an Analyst, then a Manager, then a Vice president.
+
+```sql
+select * from employee_job_as_of('00007', '2010-05-29');   -- no row (before the first job)
+select * from employee_job_as_of('00007', '2011-01-01');   -- ANYS Analyst, IT, since 2010-05-30
+select * from employee_job_as_of('00007', '2011-01-02');   -- MGR Manager, IT, since 2011-01-02
+```
+
+**4. Edge-case test.** It makes a throwaway employee with four job history rows, tries seven dates, and cancels itself, so nothing is saved. Run it as one block:
+
+```sql
+do $$
+declare
+    v_j1 text;  v_j2 text;  v_d1 text;  v_d2 text;
+    d date;     v_job text; v_dept text;
+    v_n int;    result text := '';
+begin
+    select min(jobcode)  into v_j1 from job;         select max(jobcode)  into v_j2 from job;
+    select min(deptcode) into v_d1 from department;  select max(deptcode) into v_d2 from department;
+
+    insert into employee (empno, lastname, firstname, gender, birthdate, hiredate)
+    values ('ZE001', 'Test', 'Case', 'M', '1990-01-01', '2026-01-01');
+
+    insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values
+        ('ZE001', v_j1, '2026-01-01', 50000, v_d1),
+        ('ZE001', v_j2, '2026-06-01', 60000, v_d2),
+        ('ZE001', v_j1, '2026-09-01', 99999, v_d1),     -- entered by mistake, deleted below
+        ('ZE001', v_j1, '2027-01-01', 70000, v_d2);     -- a future change
+    update jobhistory set is_deleted = true where empno = 'ZE001' and effdate = '2026-09-01';
+
+    foreach d in array array['2025-12-31', '2026-01-01', '2026-05-31', '2026-06-01',
+                             '2026-10-01', '2026-12-31', '2027-01-01']::date[]
+    loop
+        select jobcode, deptcode into v_job, v_dept from employee_job_as_of('ZE001', d);
+        result := result || E'\n' || d::text || '  ->  '
+               || coalesce(case v_job  when v_j1 then 'job1'  when v_j2 then 'job2'  end, 'none') || ' / '
+               || coalesce(case v_dept when v_d1 then 'dept1' when v_d2 then 'dept2' end, 'none');
+    end loop;
+
+    select count(*) into v_n from employee_current_job where empno = 'ZE001';
+    result := result || E'\nrows for this employee in the view: ' || v_n;
+
+    raise exception E'TEST RESULT (rolled back, nothing saved):%', result;
+end;
+$$;
+```
+
+**Expected** (the editor shows it as an error, which is intended):
+
+| As of | Result | Why |
+|---|---|---|
+| 2025-12-31 | none / none | Before the first job |
+| 2026-01-01 | job1 / dept1 | The first change starts on this date |
+| 2026-05-31 | job1 / dept1 | Still the first job |
+| 2026-06-01 | job2 / dept2 | The second change starts on this date |
+| 2026-10-01 | job2 / dept2 | The deleted 2026-09-01 row is ignored |
+| 2026-12-31 | job2 / dept2 | The 2027 change has not started |
+| 2027-01-01 | job1 / dept2 | The future change starts on this date |
+
+The last line should say `rows for this employee in the view: 1`.
+
+### Good to know
+
+- **Dates in the sample data are all old** (the latest job change is 2012-06-30), so today's job is simply each employee's last row. The HR demo data (S3-DBA-05) adds a future change to show the difference.
+- **Duplicate dates.** Two job history rows with the same employee and date but different jobs are allowed today. The function picks the higher job code so the result is stable. S3-DBA-02 adds the rule that stops them.
+- **Deleted employees are not in the view.** Admins read the `employee` table and call the function (see the Admin example above).
+- **Search speed.** The lookup reads one employee's job history. An index for it is planned in S3-DBA-06.
+
+### Common errors (S3-DBA-01)
+
+| Error says | Cause |
+|---|---|
+| `function employee_job_as_of(...) does not exist` | The migration is not applied, or the call passes the wrong types. Pass a text employee number and a date. |
+| `permission denied for function employee_job_as_of` | The call came through Supabase's public API. Use the server's `DATABASE_URL` connection. |
+| An employee shows empty job columns | They have no job history on or before that date, or all their rows are soft-deleted |
+| Test block: `duplicate key value` on `ZE001` | An earlier test row was committed by mistake. Soft-delete it and use a different code. |
+
+### Rules (S3-DBA-01)
+
+- Never edit a migration after it is merged. Fix a mistake with a new one.
+- Job logic lives in the database. Do not rewrite it in app code.
+- Do not add salary to the view. Salary visibility is enforced by the server with the View Job History right.
+
+## END OF ADDENDUM S3-DBA-01
