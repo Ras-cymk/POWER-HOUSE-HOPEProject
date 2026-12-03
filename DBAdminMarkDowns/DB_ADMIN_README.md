@@ -184,6 +184,7 @@ Each addendum below belongs to **one task** and can be read on its own. New task
 | [S2-DBA-03](#addendum-s2-dba-03-validation-constraints-payterm-unit) | S2-DBA-03 | `20261105000100_require_payterm_and_unit.sql` | `pay_ck`, `unit_ck`, required `payterm` and `unit` |
 | [S2-DBA-04](#addendum-s2-dba-04-child-record-delete-checks-for-customer-and-product) | S2-DBA-04 | `20261105000200_child_delete_check_errors.sql` | `trg_check_children()`, delete-check indexes |
 | [S2-DBA-05](#addendum-s2-dba-05-demo-data-for-customer-product-price-history) | S2-DBA-05 | `20261106000100_demo_data_customer_product_price.sql` | Demo customers, products and price history |
+| [S2-DBA-06](#addendum-s2-dba-06-search-performance-check-and-index-tuning) | S2-DBA-06 | `db/test_search_performance.py` | Search and price-lookup performance check, index tuning |
 
 ---
 
@@ -1433,3 +1434,117 @@ select price_as_of('DM0001', '2026-11-05') as widget_now,        -- 13.75
 - Never put real people or real company data in demo data.
 
 ## END OF ADDENDUM S2-DBA-05
+
+
+---
+
+## ADDENDUM S2-DBA-06: Search performance check and index tuning
+
+**Task:** Search performance check and index tuning.
+**For:** the DB Admin (run the check and decide), and Developers building the customer and product lists (S2-DEV-01, S2-DEV-04).
+
+### Before you start
+
+- S2-DBA-01 and S2-DBA-02 are applied (the indexes this check measures).
+- Your `.env` has `DATABASE_URL`, and the virtual environment is active.
+
+### Why a special check is needed
+
+The real tables hold a few dozen rows, which is too few for PostgreSQL to use an index. It reads the whole table, because that is faster at that size. So an `explain` on the real tables proves nothing. The check below tests the **same indexes on a realistic amount of generated data** instead.
+
+### Run it
+
+```bash
+python db/test_search_performance.py
+```
+
+Use `--rows 20000` if your connection times out (the default is 50000 customers, 25000 products and 75000 prices).
+
+What it does:
+1. Makes **temporary copies** of `customer`, `product` and `pricehist`, with the same columns and the **same indexes copied from the real tables**.
+2. Fills them with generated rows and analyzes them.
+3. Times the search queries twice: once as PostgreSQL normally plans them, and once with index scans forbidden.
+4. **Rolls everything back.** Nothing is saved, and the real tables are never touched.
+
+### Reading the result
+
+```
+test                                              indexes   no index   faster   index used?
+customer search, rare text '...'                    0.8ms     40.0ms      50x   yes
+...
+PASS  A rare customer search uses an index
+PASS  The price lookup for a product list uses the price index
+INFO  A 1-character search did NOT use an index (trigram indexes need at least 3 characters).
+```
+
+The numbers above are only an example of the layout. Timings depend on your Supabase plan, so compare the **"indexes" and "no index" columns with each other**, not with another machine.
+
+| Row | Healthy result |
+|---|---|
+| Customer or product search, rare text | Index used, much faster than "no index" |
+| Search with no match (`zzz`) | Index used. It is the biggest win: PostgreSQL rules out every row without reading them. |
+| Search with 3 characters | Index used |
+| Search with 1 character | **Index not used, and that is expected.** A trigram index needs at least 3 characters. |
+| Product list: price for 50 products | Index used (`pricehist_prodcode_effdate_ix`) |
+
+The script exits with code 0 when the two PASS checks pass, and 1 when one fails.
+
+### What to do with the result
+
+| You see | It means | Do this |
+|---|---|---|
+| FAIL: rare search does not use an index | An index is missing, or the query searches a column that has none | Run check 1 of the S2-DBA-01 addendum. Ask the Developers for the exact search SQL and compare its columns with the indexed ones. |
+| FAIL: price lookup does not use the index | `pricehist_prodcode_effdate_ix` is missing, or the query changed shape | Confirm the index exists, and make sure the Developers call `price_as_of()` |
+| 1-character search is slow | Expected | Ask the Developers to require **at least 3 characters** before searching |
+| Everything is fast even with "no index" | The generated data is too small for your server | Run with a larger `--rows` |
+
+### Advice for Developers
+
+- **Require at least 3 characters** before running the search, and say so in the box ("Type at least 3 characters").
+- **Wait for a pause in typing** (about 300 milliseconds) before sending a search, so each keystroke does not run a query.
+- **Page the results** (for example 50 at a time) instead of loading every row.
+- **Search only the indexed columns:** customer number, name, address; product code, description. Do not wrap a column in a function (such as `lower(custname)`), because that defeats the index. `ilike` already ignores capitals.
+- Escape `%` and `_` in what the user types (see the S2-DBA-01 addendum).
+
+### Keep an eye on the real indexes (DB Admin)
+
+After the screens have been used for a while, check which indexes are actually used, and how big they are:
+
+```sql
+select s.relname as table_name, s.indexrelname as index_name, s.idx_scan as times_used,
+       pg_size_pretty(pg_relation_size(s.indexrelid)) as size
+from pg_stat_user_indexes s
+where s.schemaname = 'public'
+  and s.indexrelname in ('customer_custno_trgm_ix', 'customer_custname_trgm_ix', 'customer_address_trgm_ix',
+                         'product_prodcode_trgm_ix', 'product_description_trgm_ix',
+                         'pricehist_prodcode_effdate_ix', 'sales_custno_ix', 'salesdetail_prodcode_ix')
+order by s.relname, s.indexrelname;
+```
+
+- **`times_used` is 0 after weeks of real use:** the index is not helping. It can be dropped with a new migration, which also saves work on every insert and update.
+- **Trigram indexes are large and add cost to every write.** They are worth it only on columns people really search. If the team does not search by customer number or product code, drop those two.
+- While the data is small, `times_used` stays low even for useful indexes, so judge by the performance check above, not by this query alone.
+
+### Good to know
+
+- The check uses **random generated text**, not your real names. Real data is less evenly spread, so treat the results as a guide to whether an index is used, not as exact timings.
+- Run it again **once the Developers' screens exist**, and compare the queries they really run with the ones in the script.
+- After a large bulk load into the real tables, run `analyze customer;` (and the same for the other tables) so PostgreSQL knows the new sizes.
+
+### Common errors (S2-DBA-06)
+
+| Error says | Cause |
+|---|---|
+| `DATABASE_URL is missing` | `.env` does not exist, or the file is not in the repo's top folder |
+| `relation "customer" does not exist` | The base migrations are not applied. Run `python db/migrate.py`. |
+| `canceling statement due to statement timeout` | Too many rows for your connection. Run with `--rows 20000`. |
+| `permission denied to create temporary tables` | The connection is not the project owner. Use the DB Admin's `DATABASE_URL`. |
+| FAIL lines even with the S2-DBA-01 indexes applied | See the table above. The indexes may be missing from the real tables. |
+
+### Rules (S2-DBA-06)
+
+- Never add or drop an index by hand in the dashboard. Use a migration.
+- Never edit a migration after it is merged. Fix a mistake with a new one.
+- Put the result table in the PR description, so the decision is on record.
+
+## END OF ADDENDUM S2-DBA-06
