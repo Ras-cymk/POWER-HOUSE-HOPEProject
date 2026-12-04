@@ -187,6 +187,7 @@ Each addendum below belongs to **one task** and can be read on its own. New task
 | [S2-DBA-06](#addendum-s2-dba-06-search-performance-check-and-index-tuning) | S2-DBA-06 | `db/test_search_performance.py` | Search and price-lookup performance check, index tuning |
 | [S3-DBA-01](#addendum-s3-dba-01-employee-current-job-and-department) | S3-DBA-01 | `20261109000100_employee_current_job.sql` | `employee_job_as_of()`, `employee_current_job` |
 | [S3-DBA-02](#addendum-s3-dba-02-job-history-validation-no-duplicate-effective-dates) | S3-DBA-02 | `20261109000200_job_history_unique_effdate.sql` | `jobhistory_empno_effdate_uq` |
+| [S3-DBA-03](#addendum-s3-dba-03-link-app_userempno-to-employee) | S3-DBA-03 | `20261109000300_link_app_user_to_employee.sql` | `app_user.empno`, `app_user_empno_uq`, `app_user_active` |
 
 ---
 
@@ -1939,3 +1940,221 @@ If step 2 says `ACCEPTED (wrong)`, the migration is not applied yet.
 - Validate in the form first. The database is the safety net.
 
 ## END OF ADDENDUM S3-DBA-02
+
+
+---
+
+## ADDENDUM S3-DBA-03: Link app_user.empno to employee
+
+**Task:** Link `app_user.empno` to employee.
+**For:** the DB Admin (apply and test), and Developers working on User Management and later screens that need to know which employee a user is.
+
+### Before you start
+
+- S1-DBA-03 (`app_user`) and S3-DBA-02 are applied.
+- `python db/migrate.py status` shows `20261109000300_link_app_user_to_employee.sql` as `applied`.
+
+### What it adds
+
+| Change | Detail |
+|---|---|
+| `app_user.empno` | The employee this account belongs to. **Optional.** |
+| Foreign key `app_user_empno_fk` | The employee must exist |
+| Unique rule `app_user_empno_uq` | An employee can have **only one active account** |
+| `app_user_active` (view) | Now also shows `empno`. It still never shows `password_hash`. |
+
+### The rules (decisions made for the team)
+
+| Question | Decision |
+|---|---|
+| Must every account be linked? | **No.** The team's superadmin accounts, and any user an Admin has not linked yet, have an empty `empno`. |
+| Can two accounts point to the same employee? | **No**, if both are active |
+| What if the account is deleted? | It frees the employee, so another account can be linked |
+| Can a deleted account be restored? | Only if no other active account is linked to that employee now |
+| Can an account be linked to a deleted employee? | The database allows it, so the Admin screen should offer **active employees only** |
+| Who may set the link? | Admin and Superadmin only. This is checked in the server, never by the browser. |
+| Is an employee with a linked account protected from deletion? | Handled in S3-DBA-04 |
+
+Tell the team if any of these should change. They can all be reversed with a new migration.
+
+### For Developers
+
+**Who may set the link.** A user must never be able to choose their own employee. The link will later decide whose sales a user records, so only an Admin or Superadmin may set or change it.
+
+**The employee drop-down** (active employees without an account yet):
+
+```sql
+select e.empno, e.lastname, e.firstname
+from employee e
+where not e.is_deleted
+  and not exists (select 1 from app_user u where u.empno = e.empno and not u.is_deleted)
+order by e.lastname, e.firstname;
+```
+
+**The User Management list** (show the employee's name next to the account):
+
+```sql
+select u.user_id, u.email, u.role_code, u.account_status, u.is_blocked, u.empno, e.lastname, e.firstname
+from app_user_active u
+left join employee e on e.empno = u.empno
+order by u.email;
+```
+
+**Setting the link.** Use the transaction helper from the S1-DBA-06 addendum, and handle the two errors:
+
+```js
+try {
+  await withUser(pool, req.session.user.email, (db) =>
+    db.query('update app_user set empno = $1 where user_id = $2', [empno || null, userId])
+  );
+} catch (e) {
+  if (e.code === '23505' && e.constraint === 'app_user_empno_uq') {
+    return fieldError('empno', 'That employee already has an account.');
+  }
+  if (e.code === '23503' && e.constraint === 'app_user_empno_fk') {
+    return fieldError('empno', 'That employee does not exist.');
+  }
+  throw e;
+}
+```
+
+- Send `null` (not an empty string) to clear the link.
+- The same two errors can appear when **restoring** an account.
+
+### Check it worked (DB Admin)
+
+**1. The column, the rule and the view.**
+
+```sql
+select column_name, data_type, character_maximum_length, is_nullable
+from information_schema.columns
+where table_schema = 'public' and table_name = 'app_user' and column_name = 'empno';   -- varchar(5), YES
+
+select conname from pg_constraint where conname = 'app_user_empno_fk';                  -- 1 row
+select indexname from pg_indexes where indexname = 'app_user_empno_uq';                 -- 1 row
+
+select column_name from information_schema.columns
+where table_schema = 'public' and table_name = 'app_user_active' and column_name in ('empno', 'password_hash');   -- only empno
+```
+
+**2. Existing accounts are untouched** (all `empno` values are empty until someone links them):
+
+```sql
+select count(*) as accounts, count(empno) as linked from app_user;
+```
+
+**3. Try every case.** This block makes a throwaway employee and accounts, tries eight steps, and cancels itself, so nothing is saved. Run it as one block:
+
+```sql
+do $$
+declare
+    v_c text;  v_e text;  result text := '';
+begin
+    insert into employee (empno, lastname, firstname, gender, birthdate, hiredate)
+    values ('ZE004', 'Test', 'Four', 'M', '1990-01-01', '2026-01-01');
+
+    -- 1. an account with no link
+    begin
+        insert into app_user (email, first_name, last_name) values ('link-1@example.com', 'A', 'One');
+        result := result || E'\n1  account without a link: accepted';
+    exception when others then
+        result := result || E'\n1  account without a link: REFUSED (wrong) [' || SQLSTATE || ']';
+    end;
+
+    -- 2. an account linked to the employee
+    begin
+        insert into app_user (email, first_name, last_name, empno) values ('link-2@example.com', 'B', 'Two', 'ZE004');
+        result := result || E'\n2  linked account: accepted';
+    exception when others then
+        result := result || E'\n2  linked account: REFUSED (wrong) [' || SQLSTATE || ']';
+    end;
+
+    -- 3. a second account for the same employee
+    begin
+        insert into app_user (email, first_name, last_name, empno) values ('link-3@example.com', 'C', 'Three', 'ZE004');
+        result := result || E'\n3  second account, same employee: ACCEPTED (wrong)';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n3  second account, same employee: refused [' || v_c || ']';
+    end;
+
+    -- 4. a link to an employee that does not exist
+    begin
+        insert into app_user (email, first_name, last_name, empno) values ('link-4@example.com', 'D', 'Four', 'ZZZZZ');
+        result := result || E'\n4  unknown employee: ACCEPTED (wrong)';
+    exception when foreign_key_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n4  unknown employee: refused [' || v_c || ']';
+    end;
+
+    -- 5. a second account with no link (empty values do not count as duplicates)
+    begin
+        insert into app_user (email, first_name, last_name) values ('link-5@example.com', 'E', 'Five');
+        result := result || E'\n5  another account without a link: accepted';
+    exception when others then
+        result := result || E'\n5  another account without a link: REFUSED (wrong) [' || SQLSTATE || ']';
+    end;
+
+    -- 6. delete the first linked account, then link another one to the employee
+    update app_user set is_deleted = true where email = 'link-2@example.com';
+    begin
+        insert into app_user (email, first_name, last_name, empno) values ('link-6@example.com', 'F', 'Six', 'ZE004');
+        result := result || E'\n6  after deleting the first linked account, link another: accepted';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n6  after deleting the first linked account, link another: REFUSED (wrong) [' || v_c || ']';
+    end;
+
+    -- 7. restore the deleted account (the employee is now linked elsewhere)
+    begin
+        update app_user set is_deleted = false where email = 'link-2@example.com';
+        result := result || E'\n7  restore onto a linked employee: ACCEPTED (wrong)';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n7  restore onto a linked employee: refused [' || v_c || ']';
+    end;
+
+    -- 8. the view shows the link
+    select empno into v_e from app_user_active where email = 'link-6@example.com';
+    result := result || E'\n8  empno shown by app_user_active: ' || coalesce(v_e, 'NULL');
+
+    raise exception E'TEST RESULT (rolled back, nothing saved):%', result;
+end;
+$$;
+```
+
+**Expected** (the editor shows it as an error, which is intended):
+
+| Step | Expected |
+|---|---|
+| 1 | accepted |
+| 2 | accepted |
+| 3 | refused `[app_user_empno_uq]` |
+| 4 | refused `[app_user_empno_fk]` |
+| 5 | accepted |
+| 6 | accepted |
+| 7 | refused `[app_user_empno_uq]` |
+| 8 | `ZE004` |
+
+### Good to know
+
+- **A deleted employee can still be linked.** The database cannot compare two tables in a simple rule. The Admin screen must offer active employees only (the drop-down above does). The same gap exists elsewhere, for example a sale for a deleted customer.
+- **A separated employee can still have an account.** Nothing links the separation date to the account. Blocking or deleting the account of someone who left is an Admin decision.
+- **The link carries no rights.** It only says which employee the account is. Rights still come from the role and the Rights dialog.
+- **No audit logging yet.** Changes to `empno` update the account's stamp (`EDIT <who>`), but `audit_log` is not attached to `app_user`. That is still an open decision.
+
+### Common errors (S3-DBA-03)
+
+| Error says | Cause |
+|---|---|
+| duplicate key ... `app_user_empno_uq` | Another active account is linked to that employee |
+| violates foreign key ... `app_user_empno_fk` | There is no employee with that number |
+| `value too long for type character varying(5)` | The employee number has more than 5 characters |
+| Test block: `duplicate key value` on `link-1@example.com` | An earlier test row was committed by mistake. Soft-delete it and use a different email. |
+
+### Rules (S3-DBA-03)
+
+- Never edit a migration after it is merged. Fix a mistake with a new one.
+- Only the server, for an Admin or Superadmin, sets the link.
+
+## END OF ADDENDUM S3-DBA-03
