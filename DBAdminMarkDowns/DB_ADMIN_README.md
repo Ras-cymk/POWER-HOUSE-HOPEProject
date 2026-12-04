@@ -186,6 +186,7 @@ Each addendum below belongs to **one task** and can be read on its own. New task
 | [S2-DBA-05](#addendum-s2-dba-05-demo-data-for-customer-product-price-history) | S2-DBA-05 | `20261106000100_demo_data_customer_product_price.sql` | Demo customers, products and price history |
 | [S2-DBA-06](#addendum-s2-dba-06-search-performance-check-and-index-tuning) | S2-DBA-06 | `db/test_search_performance.py` | Search and price-lookup performance check, index tuning |
 | [S3-DBA-01](#addendum-s3-dba-01-employee-current-job-and-department) | S3-DBA-01 | `20261109000100_employee_current_job.sql` | `employee_job_as_of()`, `employee_current_job` |
+| [S3-DBA-02](#addendum-s3-dba-02-job-history-validation-no-duplicate-effective-dates) | S3-DBA-02 | `20261109000200_job_history_unique_effdate.sql` | `jobhistory_empno_effdate_uq` |
 
 ---
 
@@ -1701,7 +1702,7 @@ The last line should say `rows for this employee in the view: 1`.
 - **Dates in the sample data are all old** (the latest job change is 2012-06-30), so today's job is simply each employee's last row. The HR demo data (S3-DBA-05) adds a future change to show the difference.
 - **Duplicate dates.** Two job history rows with the same employee and date but different jobs are allowed today. The function picks the higher job code so the result is stable. S3-DBA-02 adds the rule that stops them.
 - **Deleted employees are not in the view.** Admins read the `employee` table and call the function (see the Admin example above).
-- **Search speed.** The lookup reads one employee's job history. An index for it is planned in S3-DBA-06.
+- **Search speed.** The lookup reads one employee's job history, a handful of rows. The index added in S3-DBA-02 (employee and date, active rows only) also serves this lookup, and S3-DBA-06 will check whether anything more is needed.
 
 ### Common errors (S3-DBA-01)
 
@@ -1719,3 +1720,222 @@ The last line should say `rows for this employee in the view: 1`.
 - Do not add salary to the view. Salary visibility is enforced by the server with the View Job History right.
 
 ## END OF ADDENDUM S3-DBA-01
+
+
+---
+
+## ADDENDUM S3-DBA-02: Job history validation (no duplicate effective dates)
+
+**Task:** Job history validation (no duplicate effective dates).
+**For:** the DB Admin (apply and test), and Developers building the job history screens (S3-DEV-06, S3-DEV-07).
+
+### Before you start
+
+- S3-DBA-01 is applied.
+- Run the pre-check below. It must return no rows.
+- `python db/migrate.py status` shows `20261109000200_job_history_unique_effdate.sql` as `applied`.
+
+```sql
+select empno, effdate, count(*) as rows_on_that_date
+from jobhistory where not is_deleted
+group by empno, effdate having count(*) > 1;
+```
+
+The sample data has no such rows. If Developers or Testers have already added job history through the screens, check again. If rows appear, the migration stops and lists them, and nothing is applied. Correct or soft-delete the extra rows first.
+
+### The rule
+
+An employee can have **only one active job history row on a given date.**
+
+| Situation | Result |
+|---|---|
+| Same employee, same date, a different job | **Refused** (this was allowed before) |
+| Same employee, a different date | Accepted |
+| A different employee, the same date | Accepted |
+| Editing a row's date onto a date another active row uses | **Refused** |
+| Deleting a row, then adding another row on its date | Accepted (a deleted row frees its date) |
+| Restoring a deleted row whose date is now used by another active row | **Refused** |
+
+### For Developers: the two errors to handle
+
+Both come as error code `23505`. Tell them apart by the constraint name:
+
+```js
+try {
+  await withUser(pool, req.session.user.email, (db) =>
+    db.query('insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ($1, $2, $3, $4, $5)', [...])
+  );
+} catch (e) {
+  if (e.code === '23505' && e.constraint === 'jobhistory_empno_effdate_uq') {
+    return fieldError('effdate', 'This employee already has a job record starting on that date. Edit that record, or choose a different date.');
+  }
+  if (e.code === '23505' && e.constraint === 'jobhistory_pkey') {
+    return fieldError('effdate', 'A deleted record with the same job and date exists. Restore it instead of adding a new one.');
+  }
+  throw e;
+}
+```
+
+- `jobhistory_empno_effdate_uq` is the new rule.
+- `jobhistory_pkey` appears when a **deleted** row has the same employee, job **and** date. Deleted rows still hold their key, so the screen should offer to restore (or edit) the deleted row.
+- Show the same messages for **Edit** (changing a date) and **Restore**.
+- Check in the app first, so users rarely see these errors: when the form's date is chosen, look for an existing active row for that employee on that date.
+
+### Check it worked (DB Admin)
+
+**1. The rule exists** (expected: 1 row).
+
+```sql
+select indexname, indexdef from pg_indexes
+where schemaname = 'public' and indexname = 'jobhistory_empno_effdate_uq';
+```
+
+**2. Try every case.** This block makes two throwaway employees, tries ten steps, and cancels itself, so nothing is saved. Run it as one block:
+
+```sql
+do $$
+declare
+    v_j1 text;  v_j2 text;  v_d text;  v_c text;
+    result text := '';
+begin
+    select min(jobcode)  into v_j1 from job;
+    select max(jobcode)  into v_j2 from job;
+    select min(deptcode) into v_d  from department;
+
+    insert into employee (empno, lastname, firstname, gender, birthdate, hiredate) values
+        ('ZE002', 'Test', 'One', 'M', '1990-01-01', '2026-01-01'),
+        ('ZE003', 'Test', 'Two', 'F', '1990-01-01', '2026-01-01');
+
+    -- 1. first row
+    begin
+        insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ('ZE002', v_j1, '2026-01-01', 50000, v_d);
+        result := result || E'\n1  first row: accepted';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n1  first row: REFUSED (wrong) [' || v_c || ']';
+    end;
+
+    -- 2. same employee, same date, different job
+    begin
+        insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ('ZE002', v_j2, '2026-01-01', 60000, v_d);
+        result := result || E'\n2  same date, other job: ACCEPTED (wrong)';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n2  same date, other job: refused [' || v_c || ']';
+    end;
+
+    -- 3. the identical row again
+    begin
+        insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ('ZE002', v_j1, '2026-01-01', 50000, v_d);
+        result := result || E'\n3  identical row: ACCEPTED (wrong)';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n3  identical row: refused [' || v_c || ']';
+    end;
+
+    -- 4. a different date for the same employee
+    begin
+        insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ('ZE002', v_j2, '2026-06-01', 60000, v_d);
+        result := result || E'\n4  different date: accepted';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n4  different date: REFUSED (wrong) [' || v_c || ']';
+    end;
+
+    -- 5. another employee on the same date as step 1
+    begin
+        insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ('ZE003', v_j1, '2026-01-01', 50000, v_d);
+        result := result || E'\n5  other employee, same date: accepted';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n5  other employee, same date: REFUSED (wrong) [' || v_c || ']';
+    end;
+
+    -- 6. edit a row's date onto a date another row already uses
+    begin
+        update jobhistory set effdate = '2026-01-01' where empno = 'ZE002' and jobcode = v_j2 and effdate = '2026-06-01';
+        result := result || E'\n6  edit a date onto a used date: ACCEPTED (wrong)';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n6  edit a date onto a used date: refused [' || v_c || ']';
+    end;
+
+    -- 7. delete the first row, then add another job on its date
+    update jobhistory set is_deleted = true where empno = 'ZE002' and jobcode = v_j1 and effdate = '2026-01-01';
+    begin
+        insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ('ZE002', v_j2, '2026-01-01', 60000, v_d);
+        result := result || E'\n7  after deleting the first row, other job on its date: accepted';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n7  after deleting the first row, other job on its date: REFUSED (wrong) [' || v_c || ']';
+    end;
+
+    -- 8. restore the deleted row (its date is now used)
+    begin
+        update jobhistory set is_deleted = false where empno = 'ZE002' and jobcode = v_j1 and effdate = '2026-01-01';
+        result := result || E'\n8  restore onto a used date: ACCEPTED (wrong)';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n8  restore onto a used date: refused [' || v_c || ']';
+    end;
+
+    -- 9. add, delete, then add the same job and date again
+    insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ('ZE003', v_j1, '2026-06-01', 50000, v_d);
+    update jobhistory set is_deleted = true where empno = 'ZE003' and jobcode = v_j1 and effdate = '2026-06-01';
+    begin
+        insert into jobhistory (empno, jobcode, effdate, salary, deptcode) values ('ZE003', v_j1, '2026-06-01', 50000, v_d);
+        result := result || E'\n9  same job and date as a deleted row: ACCEPTED (wrong)';
+    exception when unique_violation then
+        get stacked diagnostics v_c = constraint_name;
+        result := result || E'\n9  same job and date as a deleted row: refused [' || v_c || ']';
+    end;
+
+    raise exception E'TEST RESULT (rolled back, nothing saved):%', result;
+end;
+$$;
+```
+
+**Expected** (the editor shows it as an error, which is intended):
+
+| Step | Expected |
+|---|---|
+| 1 | accepted |
+| 2 | refused `[jobhistory_empno_effdate_uq]` |
+| 3 | refused (either `[jobhistory_pkey]` or `[jobhistory_empno_effdate_uq]` is correct, since the row breaks both) |
+| 4 | accepted |
+| 5 | accepted |
+| 6 | refused `[jobhistory_empno_effdate_uq]` |
+| 7 | accepted |
+| 8 | refused `[jobhistory_empno_effdate_uq]` |
+| 9 | refused `[jobhistory_pkey]` |
+
+If step 2 says `ACCEPTED (wrong)`, the migration is not applied yet.
+
+### Good to know
+
+- **Deleting frees a date, but not the key.** A deleted row still holds its employee + job + date key. Adding the same job on the same date fails (step 9). Restore or edit the deleted row instead.
+- **Restoring can fail** when another active row now uses the date (step 8). The screen should say so.
+- **What this task does not check.** The sample data already follows these rules, but the database does not enforce them, and the task does not ask for them:
+  - A job history date must not be before the hire date (no row breaks this today).
+  - A job history date must not be after the separation date (none do).
+  - The first row starts on the hire date (true for all 32 employees).
+
+  If the team wants any of these enforced, ask for a separate task. The first two are simple to add. The third needs care, because new employees are created before their first job row.
+- **Salary** already has a rule: it cannot be negative (`salary_ck`).
+- The new index also speeds up the lookup in `employee_job_as_of()` (S3-DBA-01), because it lists an employee's active rows by date.
+
+### Common errors (S3-DBA-02)
+
+| Error says | Cause |
+|---|---|
+| `Cannot add the rule: these employees have more than one active job history row on the same date` | Existing duplicates. The message lists them. Correct or soft-delete the extra rows, then apply the migration again. |
+| duplicate key ... `jobhistory_empno_effdate_uq` | Another active row for that employee uses that date |
+| duplicate key ... `jobhistory_pkey` | A deleted row with the same employee, job and date exists. Restore it. |
+| Test block: `duplicate key value` on `ZE002` | An earlier test row was committed by mistake. Soft-delete it and use a different code. |
+
+### Rules (S3-DBA-02)
+
+- Never edit a migration after it is merged. Fix a mistake with a new one.
+- Validate in the form first. The database is the safety net.
+
+## END OF ADDENDUM S3-DBA-02
