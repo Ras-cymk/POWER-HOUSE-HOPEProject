@@ -115,21 +115,181 @@ The "User Management" link on `/home`, which opens `/users`, is for admins and s
 
 - **Who sees which module.** A module appears when the person holds at least one right in it, so it follows the rights set in the Rights dialog. Each tile says how much they hold, for example "2 of 3 actions". Superadmins hold every right, so they see all five modules with every action.
 - **User Management** is in the sidebar and as a tile for admins and superadmins only. That depends on the role, not on rights.
-- **Module pages.** `/modules/product`, `/modules/hr`, `/modules/sales` and `/modules/reports` are placeholders until the real screens are built. Each lists every action of the module as "Allowed" or "Not allowed", so a person's rights can be checked at a glance. Customer already has its real screen at `/customers`, and `/modules/customer` sends people there. `MODULE_SCREENS` in `app/navigation.py` says which modules have one.
+- **Module pages.** `/modules/sales` and `/modules/reports` are placeholders until the real screens are built. Each lists every action of the module as "Allowed" or "Not allowed", so a person's rights can be checked at a glance. Customer, Product and Human Resources already have their real screens at `/customers`, `/products` and `/hr/departments`, and their `/modules/...` addresses send people there. `MODULE_SCREENS` in `app/navigation.py` says which modules have one.
 - **The server checks it.** Without a right in a module, `/modules/<module>` answers 403 even if the address is typed by hand, and an unknown module answers 404. A 403 on a page shows a friendly "no access" screen, and a 403 on an `/api/` address returns JSON.
 - **One rule, three places.** `app/navigation.py` decides which modules a person may open. The sidebar, the tiles and the server check all use it, so they cannot disagree. A change in rights shows on the next page load.
 - `GET /api/me/rights` lists what the signed-in person may do, for screens and tests that need it.
 
 ## Customers
 
-`/customers` lists the active customers (deleted ones never show) with their number, name, address and pay terms. The Customer tile and sidebar entry lead there.
+`/customers` lists the customers with their number, name, address and pay terms. The Customer tile and sidebar entry lead there. Users see active customers only. Admins and Superadmins also see deleted ones (see Deleted customers below).
 
 - **Who can open it.** Anyone holding at least one Customer right (Add, Edit or Delete). The rights catalogue has no separate "view customer" right. Everyone else gets the "no access" screen, and superadmins always get in.
 - **Search.** The box matches the customer number, name or address anywhere in the text, ignoring upper and lower case. The characters `%`, `_` and `!` are searched as plain text, not as wildcards.
 - **Filter.** The pay-terms drop-down lists the terms that are in use (COD, 30D and 45D) and works together with the search. An unknown value in the address is ignored.
 - **Sort and paging.** Click the Number, Name or Pay terms header to sort, and click again to reverse it. Customers with the same value stay in number order. The list shows 25 customers per page, and the sort, search and filter are kept when you move between pages. A page number that does not exist is corrected to the nearest real page.
 - Empty names, addresses and pay terms show a dash.
-- Add, Edit, Delete and Restore for customers come with S2-DEV-02 and S2-DEV-03.
+- **Add and Edit** (S2-DEV-02) need the Add Customer and Edit Customer rights. The customer number cannot be changed after it is added, and a number that belongs to a deleted customer cannot be reused: the message says to restore that customer instead.
+
+### Deleted customers (S2-DEV-03)
+
+Deleting a customer is a soft delete: the row stays in the database with `is_deleted = true`, and Restore brings it back. The database triggers write the `DELETE` or `RESTORE` stamp and the `audit_log` entry, with the signed-in person's email as the actor.
+
+| | User | Admin and Superadmin |
+|---|---|---|
+| Sees | active customers only, read from `customer_active`, without Status or Stamp | the Active, Inactive and All tabs (All is the default), with a count on each, deleted rows shaded, and the Status and Stamp columns |
+| Delete | with the Delete Customer right | with the Delete Customer right (Superadmins hold every right) |
+| Restore | never: deleted customers are hidden from them | with the Delete Customer right, from the Inactive or All tab |
+
+- **Delete** asks for confirmation first, in a dialog that names the customer.
+- **A customer with active sales cannot be deleted** (S2-DBA-04). The database refuses with error code `23503` and the constraint `has_active_children`, and the dialog shows its reason, for example "3 active sale(s) still exist for this customer." The app checks both the code and the constraint name, because `23503` is also an ordinary foreign key error. Delete the sales first. Restoring is never refused.
+- A deleted customer has no Edit or Delete button, only Restore. Editing one through the API answers 404.
+- Restore uses the Delete Customer right because the rights catalogue has no separate restore right. Undoing a delete is treated as part of deleting.
+- The tabs, search, pay-terms filter and sort all work together, and the tab is kept when you search, sort or change page. The counts on the tabs follow the search and filter. A `?status=` value is ignored for Users, so they cannot reach deleted rows by editing the address.
+- On narrow screens the table scrolls sideways inside its box and the Actions column stays pinned on the right, so the buttons are always in reach. On phones the buttons stack.
+- `SPRINT2_TEST_DATA_ASSUMPTIONS.md` lists the records to test with: `D0004` is the deleted one, `C0001` has 3 sales, `C0015` has 1, and `D0001` to `D0003` and `D0005` can be deleted.
+
+## Products
+
+`/products` lists the products with their code, description, unit and current price (S2-DEV-04). The Product tile and sidebar entry lead there.
+
+- **Who can open it.** Anyone holding at least one Product right (Add, Edit or Delete Product, or Add, Edit or Delete Price). There is no separate "view product" right. Everyone else gets the "no access" screen.
+- **Users** see active products only, read from the `product_current_price` view, without Status or Stamp. **Admins and Superadmins** read the `product` table with the Active, Inactive and All tabs, the shaded deleted rows and the Status and Stamp columns, exactly as on the customer list.
+- **Current price.** The price that applies today in Philippine time, from the database function `price_as_of()` (S2-DBA-02). A future-dated price is ignored until its date, and a deleted price row is skipped. A product with no price yet shows a dash. Prices show two decimals with a thousands separator, for example `1,250.00`. The app never works out prices itself, so every screen and report agrees.
+- **Search.** The box matches the product code or description anywhere in the text, ignoring upper and lower case. `%`, `_` and `!` are searched as plain text. Only these two columns are searched, because they have the search indexes (S2-DBA-01).
+- **Filter.** The unit drop-down lists the units in use (`pc`, `ea`, `mtr`, `pkg`, `ltr`) and works together with the search.
+- **Sort and paging.** Click Code, Description, Unit or Current price to sort, and click again to reverse it. Products without a price always go last. 25 products per page, and the search, filter, tab and sort are kept between pages.
+- The expected counts for testing are in `SPRINT2_TEST_DATA_ASSUMPTIONS.md` (64 active, 1 inactive, 65 in all, and the search and unit counts).
+
+### Add and Edit Product (S2-DEV-05)
+
+- **Add Product** (right `products.add`) asks for the code, description and unit, all required. The code is 1 to 6 letters or digits and is saved in capitals. The description is up to 30 characters. The unit is chosen from `pc`, `ea`, `mtr`, `pkg` and `ltr`, the same list as the database rule (`unit_ck`, required since S2-DBA-03).
+- **Edit Product** (right `products.edit`) changes the description and unit. The code cannot be changed. Deleted products have no Edit button, and editing one through the API answers 404.
+- **No price on the form.** A new product has no price, so the list shows a dash until a price is added to its price history (Add Price, S2-DEV-07). The message after Add says so.
+- A code that is already taken is refused, whatever its case. So is a code that belongs to a deleted product, because the deleted row still holds it: the message says to restore that product instead.
+- Each error appears under its box. The database stamps the row `ADD` or `EDIT` with the person's email and writes the `audit_log` entry. Saving without changing anything keeps the old stamp and writes nothing.
+- The buttons follow the rights, and the server checks the right again on every save. A person with only a price right can open the list but sees no Add or Edit button.
+
+### Delete and Restore Product (S2-DEV-06)
+
+Works like customers (see Deleted customers above): Delete needs the Delete Product right, Restore needs Admin or Superadmin plus that right, both ask for confirmation, and the database writes the `DELETE` or `RESTORE` stamp and the `audit_log` entry.
+
+- **A product with active sale lines or active prices cannot be deleted** (S2-DBA-04). The dialog shows the database's reason, for example "0 active sale line(s) and 1 active price(s) still exist for this product." Every sample product has at least one price, so its prices have to be deleted first, in the price history (Delete Price, S2-DEV-07). The demo products `DM0006` (no price) and `DM0008` (one price) are there for testing this.
+- **Deleting a product never deletes its prices for you**, and restoring a product does not restore them. Prices have their own Delete Price right, so a person who may delete products is not automatically allowed to delete prices. If the team decides that deleting a product should also delete its prices, that is a change to `set_product_deleted()` in `app/products.py`.
+- A person who tries to add the code of a deleted product is told how to get it back: "Restore it from the Inactive tab" if they can, "Restoring it needs the Delete Product right" for an Admin without that right, and "Ask an admin to restore it" for a User. Customers give the same three answers.
+
+### Price history (S2-DEV-07)
+
+`/prices` lists every price row, and `/prices?product=CODE` one product's history with its price today. The Price history button on `/products` and each price in the product list lead there. Anyone with a Product right can open it. Users see active prices of active products only. Admins and Superadmins get the Active / Inactive / All tabs, the shaded deleted rows and the Status and Stamp columns, as on the other lists.
+
+- **Applies.** Each price is labelled **Today** (the price `price_as_of()` gives for today in Philippine time), **Scheduled** (a later date: it takes over on that date) or **Earlier**. Newest dates come first.
+- **Add Price** (right `products.priceAdd`) asks for the product, the effective date (today is filled in) and the unit price. The price must be more than 0, have at most 2 decimals and be 99,999,999.99 or less (`unitprice` is `DECIMAL(10,2)`). `1,250.50` may be typed with the comma. A deleted product gets no new prices.
+- **Edit Price** (`products.priceEdit`) changes the date and the amount. **Delete Price** (`products.priceDelete`) soft-deletes it, and Admins and Superadmins with that right can restore it.
+- **One price per product per date.** The date of an active price cannot be used again ("Edit that price instead"). A deleted price still holds its date (S2-DBA-02), so its date cannot be reused either: the message says to restore it.
+
+**Prices that sales used are locked.** The sales views do not store prices. They look up `price_as_of(product, sale date)` every time (the views `salesdetail_amounts` and `sales_totals`, and the payment balance view built on them). Changing a price that sales used would silently change the amount and balance of those sales, and guide 2.5 says old sales keep the price they were sold at. So the app refuses, and says which sales are in the way:
+
+| Action | Refused when | Message, for example |
+|---|---|---|
+| Edit or Delete | sale lines are dated from this price's date up to the next price | "This price is used by 6 sale line(s) dated 2010-08-30 to 2011-03-02, so it cannot be changed. Add a new price with a later date instead." |
+| Add, or Edit to a new date | sale lines would fall between the new date and the next price | "4 sale line(s) dated 2011-02-01 to 2011-03-02 would take this price, and their amounts would change. Use a date after 2011-03-02." |
+| Restore | the same, for the restored date | "... would take it, and their amounts would change." |
+
+- Locked rows show **Used by N sale lines** and a **Locked** label instead of Edit and Delete. The server checks again on every save, inside the same transaction, with the product row locked so two people cannot slip a change past each other.
+- A new price dated today or later never touches old sales, so changing prices from now on always works. A mistake can be fixed as long as no sale has used the price yet.
+- The database does not enforce this lock. Saving through the SQL Editor can still re-price old sales.
+
+### Product page (S2-DEV-08)
+
+`/products/<code>` shows one product. Each product code in the list links there.
+
+- **Current price.** The big number is `price_as_of()` for today in Philippine time, the same value as the list, the price history and every report (S2-DBA-02), with the date it started. A product with no price shows a dash and "No price applies today".
+- **Scheduled change.** If a later price exists, the page says what it changes to and when, for example "Changes to 14.50 on 2027-01-01".
+- **Facts.** How many active prices the product has and how many active sale lines it was sold in. Admins and Superadmins also see its Status and its last change (the stamp).
+- **Recent prices.** The 5 newest, labelled Today, Scheduled or Earlier, with a link to the full price history ("Manage prices" for people with a price right).
+- **Actions.** Edit, Delete and Restore follow the same rights as on the list. A User who deletes the product from its page goes back to the list, because deleted products are hidden from Users. An Admin stays on the page, which then offers Restore. Users get 404 for a deleted product's page.
+
+### Shared list pieces
+
+The customer and product lists share these, so the HR and sales lists in later sprints can reuse them:
+
+| File | What it holds |
+|---|---|
+| `app/listing.py` | `like_pattern()` for searches, `list_status()` for the tab a role may see, `page_bounds()`, `split_stamp()`, and the guide 3.3 settings (`SEE_DELETED_ROLES`, `ADMIN_DEFAULT_STATUS`) |
+| `templates/partials/_status_tabs.html` | The Active / Inactive / All tabs with counts |
+| `templates/partials/_status_cells.html` | The Status and Stamp cells of one row |
+| `templates/partials/_pager.html` | Previous / Next paging |
+| `static/js/forms.js` | `HopeForms`: `callApi()`, `openModal()`, `submitForm()` with errors under each box, and the note shown after a save reloads the page. Load it before the screen's own script. |
+| `clean_text()` in `app/listing.py` | The check for one required text box: trimmed, not empty, no control characters, not too long |
+| `app/records.py` | Soft delete and restore for any table: `set_record_deleted()` (locks the row, reads the database's `has_active_children` refusal), `change_response()` (the JSON answers), `can_restore()` and `restore_hint()`. Add a table to `SOFT_DELETE_TABLES` to use it. |
+| `templates/partials/_confirm_dialog.html` and `wireDeleteRestore()` in `forms.js` | The Delete / Restore confirm dialog. Buttons carry `data-delete` or `data-restore` with the key, and `data-name`. |
+| `wireAddEdit()` in `forms.js` | The Add and Edit dialogs for a record with a one-part key: give it the dialogs, the API address, the key's name, how to fill the Edit form and what Edit sends. `departments.js` and `jobs.js` show the whole setup in 20 lines each. |
+| `templates/partials/_hr_nav.html` | The Human Resources sub-menu |
+| `parse_date()` and `today()` in `app/listing.py` | A typed YYYY-MM-DD date checked to be real and between 1900 and 2100, and today's date in the Philippines from the database |
+| `field-pair`, `phone-hide`, `phone-only` and `date-text` in `_app_shell_style.html` | Two short boxes side by side in a dialog (stacked on narrow screens); a column hidden on phones, and a line shown only on phones (the employee number moves under the name); a date that never breaks at its hyphens |
+| `toolbar-break`, `filter-select` and `sub-line` in `_app_shell_style.html` | A list with several filters: put `<span class="toolbar-break"></span>` after the search box and give each filter `class="filter-select"`, so the filters share the next row (one per row on phones). `sub-line` is a second, quieter line in a cell, such as the department under a job. |
+
+Every dialog opened through `forms.js` puts the keyboard focus inside it: on the first box for Add and Edit, and on Cancel for Delete, so pressing Enter by accident never deletes anything.
+
+## Human Resources
+
+The Human Resources tile and sidebar entry open `/hr/employees`, the first HR screen (`MODULE_SCREENS` in `app/navigation.py`). A sub-menu at the top of each HR page leads to the others as they are built: add each one to `HR_SCREENS` in `app/routes/hr.py`. Any one HR right opens the HR screens, as for the other modules.
+
+### Employees (S3-DEV-03)
+
+`/hr/employees` lists the employees with their number, name, job and department **today**, hire date and separation date. On phones the number moves under the name, so the table fits.
+
+- **Job and department** come from the database (S3-DBA-01), never from app code: Users read `employee_current_job`, and Admins read `employee` with `employee_job_as_of()`, so deleted employees can appear too. A job change dated in the future does not show until its date: `E0001` is Team Lead until 2027-02-01. An employee with no job history yet shows a dash. They share one column, the job with its department under it, and its header sorts by either. The hire and separation dates share one column the same way ("Left 2026-08-31" under the hire date, or "Leaves" for a date still to come).
+- **No salary**, on purpose. Salary belongs to the job history and only the View Job History right may see it (S3-DEV-08).
+- **Users** see active employees only. **Admins and Superadmins** get the Active / Inactive / All tabs (39 / 1 / 40), shaded deleted rows and the Status and Stamp columns.
+- **Search** matches the employee number, last name or first name, ignoring case. These are the three columns the DB Admin indexed (S3-DBA-06), and the search counts in `SPRINT3_TEST_DATA_ASSUMPTIONS_S3-DBA-05.md` all match. Tell the DB Admin before searching another column. `%` and `_` are searched as plain characters.
+- **Filters:** department today, job today (with **No job yet** for new hires), and **Still employed** or **Left the company**. Someone whose separation date has passed has left; a separation date still to come counts as still employed. Leaving is not the same as a deleted record (guide 2.3): `E0002` has left but is still an Active record. Only active departments and jobs are offered, and any other value in the address is ignored.
+- **Sort** by number, name (the default), job, department, hire date or separation date.
+- The **Employees today** counts on the Departments and Jobs pages link here with the matching filters, and the two numbers always agree.
+- Delete and Restore come with S3-DEV-05, and the profile with S3-DEV-07.
+
+### Add and Edit Employee (S3-DEV-04)
+
+**Add Employee** (`hr.empAdd`) and **Edit** on each active row (`hr.empEdit`) open a dialog with every field of the employee table except the separation date, which S3-DEV-05 handles. Every field is required.
+
+| Field | Rule |
+|---|---|
+| Employee number | 1 to 5 letters or digits, saved in capitals (`empNo VARCHAR(5)`). Add only: it never changes, because job history, sales and accounts point to it. A number already used, by an active or a deleted employee, is refused. |
+| Last name, first name | Up to 15 characters each, trimmed. Any character but tabs, line breaks and other control characters, so names such as O'Brien-Lee work. |
+| Gender | Female or Male only (`gender_ck`) |
+| Birth date | A real date from 1900, not in the future, and at least 15 years before the hire date (the youngest working age under Philippine law; the youngest sample employee was 17) |
+| Hire date | A real date from 1900, at most a year ahead, so a new hire can be entered before the first day. On Edit it may not be after the separation date, or after the first active job history row. |
+
+- The browser checks the required boxes and the date limits first, and the server checks everything again. Each message appears under its box.
+- A new employee has no job: the list shows a dash, and the **No job yet** filter finds them until the first job history row is added (S3-DEV-06).
+- The date rules are constants at the top of `app/employees.py` (`MIN_AGE_AT_HIRE`, `HIRE_DAYS_AHEAD`). All 40 sample and demo employees pass them as they are, so editing any of them never fails on old data.
+- `parse_date()` and `today()` moved from `app/prices.py` to `app/listing.py`, so every form reads dates and "today in the Philippines" the same way.
+
+### Departments (S3-DEV-01)
+
+`/hr/departments` lists the departments with their code, name, how many people work in each **today**, and how many active job history rows use it.
+
+- **Employees today** counts active employee records whose current job (`employee_current_job`, S3-DBA-01) is in the department, leaving out anyone whose separation date has passed. Leaving the company and a deleted record are different things (guide 2.3).
+- **Users** see active departments only, from `department_active`. **Admins and Superadmins** get the Active / Inactive / All tabs, shaded deleted rows and the Status and Stamp columns, like every other list.
+- **Search** matches the code or name. **Sort** by code, name or employees today.
+- **Add Department** (`hr.deptAdd`): a code of 1 to 3 letters or digits, saved in capitals, and a name of up to 20 characters (`deptCode VARCHAR(3)`, `deptName VARCHAR(20)`). A code already used, or used by a deleted department, is refused, and the second case says to restore it.
+- **Edit Department** (`hr.deptEdit`) renames it. The code cannot change, because job history rows point to it.
+- **Delete Department** (`hr.deptDelete`) asks for confirmation. **The database refuses while active job history uses the department** (S3-DBA-04), and the dialog shows its reason, for example "7 active job history row(s) still use this department." for `IT`. Every sample department is in use. The demo department `DP3` is unused, so it can be deleted, and `DP2` is the deleted one for testing Restore.
+- **Restore** needs Admin or Superadmin and the Delete Department right.
+- The test cases and starting counts (10 active, 1 inactive, 11 in all) are in `SPRINT3_TEST_DATA_ASSUMPTIONS_S3-DBA-05.md`.
+
+### Jobs (S3-DEV-02)
+
+`/hr/jobs` is the second item in the HR sub-menu. It works like Departments, on the `job` table: code, title, how many people hold the job **today**, and how many active job history rows use it.
+
+- **Employees today** counts each active employee once, by their current job (`employee_current_job`), leaving out anyone whose separation date has passed. A future job change does not count yet: `E0001` counts under `DJ02` Team Lead until the move to `DJ05` Department Head takes effect.
+- **Users** see active jobs only, from `job_active`. **Admins and Superadmins** get the tabs, shaded deleted rows and the Status and Stamp columns.
+- **Search** matches the code or title. **Sort** by code, title or employees today.
+- **Add Job** (`hr.jobAdd`): a code of 1 to 4 letters or digits, saved in capitals, and a title of up to 20 characters (`jobCode VARCHAR(4)`, `jobDesc VARCHAR(20)`). A code already used, or used by a deleted job, is refused, and the second case says to restore it.
+- **Edit Job** (`hr.jobEdit`) changes the title. The code cannot change, because job history rows point to it.
+- **Delete Job** (`hr.jobDelete`) asks for confirmation. **The database refuses while active job history uses the job**, and the dialog shows its reason, for example "13 active job history row(s) still use this job." for `SA1`. The unused jobs `DJ04` (its title is exactly 20 characters) and `HRS` can be deleted, and `DJ03` Legacy Role is the deleted one for testing Restore.
+- **Restore** needs Admin or Superadmin and the Delete Job right.
+- Starting counts: 18 active, 1 inactive, 19 in all (`SPRINT3_TEST_DATA_ASSUMPTIONS_S3-DBA-05.md`).
 
 ## Email
 
@@ -264,6 +424,54 @@ The user management and rights endpoints need an admin or superadmin session. Th
 | `PUT /api/users/<id>/rights` | `rights`: the full list of right codes the person should hold afterwards | 200 with `granted` and `revoked` counts | 400 not a list of codes or an unknown code, 404 user not found or not yours to manage |
 | `POST /api/users/<id>/role` | `role_code`: `admin` or `user` | 200 | 400 invalid role, your own account, a superadmin account, or an account that is not active yet; 404 user not found |
 
+The customer endpoints need a session and the right named in each row. They return 401 when signed out and 403 without the right. `custno` must be 1 to 5 letters or digits, or the answer is 404.
+
+| Endpoint | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/customers/<custno>` | none (any Customer right) | 200 with `customer` | 404 not found or deleted |
+| `POST /api/customers` | `custno`, `custname`, `address`, `payterm` (Add Customer) | 201 with `customer` | 400 with `errors` per field, 409 number in use or belongs to a deleted customer |
+| `PATCH /api/customers/<custno>` | `custname`, `address`, `payterm` (Edit Customer) | 200 with `customer` | 400 with `errors` per field, 404 not found or deleted |
+| `DELETE /api/customers/<custno>` | none (Delete Customer) | 200 | 404 not found, 409 already deleted, 409 has active sales (with `detail` saying how many) |
+| `POST /api/customers/<custno>/restore` | none (Admin or Superadmin, and Delete Customer) | 200 | 404 not found, 409 already active |
+
+The product endpoints work the same way. `prodcode` must be 1 to 6 letters or digits.
+
+| Endpoint | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/products/<prodcode>` | none (any Product right) | 200 with `product` | 404 not found or deleted |
+| `POST /api/products` | `prodcode`, `description`, `unit` (Add Product) | 201 with `product` | 400 with `errors` per field, 409 code in use or belongs to a deleted product |
+| `PATCH /api/products/<prodcode>` | `description`, `unit` (Edit Product) | 200 with `product` | 400 with `errors` per field, 404 not found or deleted |
+| `DELETE /api/products/<prodcode>` | none (Delete Product) | 200 | 404 not found, 409 already deleted, 409 has active sale lines or prices (with `detail` saying how many of each) |
+| `POST /api/products/<prodcode>/restore` | none (Admin or Superadmin, and Delete Product) | 200 | 404 not found, 409 already active |
+
+A price is named by its product and date in the address, for example `/api/prices/DM0007/2026-07-01`. Viewing needs any Product right.
+
+| Endpoint | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/prices/<prodcode>/<effdate>` | none | 200 with `price` (`unitprice` as text with 2 decimals) | 404 not found or deleted |
+| `POST /api/prices` | `prodcode`, `effdate` (YYYY-MM-DD), `unitprice` (Add Price) | 201 with `price` | 400 with `errors` per field, 409 date taken (active or deleted price), product deleted, or existing sales would take the price |
+| `PATCH /api/prices/<prodcode>/<effdate>` | `effdate`, `unitprice` (Edit Price) | 200 with `price` | 400 with `errors`, 404, 409 date taken, used by sales, or the new date would re-price sales |
+| `DELETE /api/prices/<prodcode>/<effdate>` | none (Delete Price) | 200 | 404, 409 already deleted, 409 used by sales (with `detail`) |
+| `POST /api/prices/<prodcode>/<effdate>/restore` | none (Admin or Superadmin, and Delete Price) | 200 | 404, 409 already active, product deleted, or would re-price sales (with `detail`) |
+
+The Human Resources endpoints work the same way. Loading one record needs any HR right. `deptcode` must be 1 to 3 letters or digits, `jobcode` 1 to 4 and `empno` 1 to 5, or the answer is 404.
+
+| Endpoint | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/departments/<deptcode>` | none | 200 with `department` | 404 not found or deleted |
+| `POST /api/departments` | `deptcode`, `deptname` (Add Department) | 201 with `department` | 400 with `errors` per field, 409 code in use or belongs to a deleted department |
+| `PATCH /api/departments/<deptcode>` | `deptname` (Edit Department) | 200 with `department` | 400 with `errors`, 404 not found or deleted |
+| `DELETE /api/departments/<deptcode>` | none (Delete Department) | 200 | 404, 409 already deleted, 409 used by active job history (with `detail`) |
+| `POST /api/departments/<deptcode>/restore` | none (Admin or Superadmin, and Delete Department) | 200 | 404, 409 already active |
+| `GET /api/jobs/<jobcode>` | none | 200 with `job` | 404 not found or deleted |
+| `POST /api/jobs` | `jobcode`, `jobdesc` (Add Job) | 201 with `job` | 400 with `errors` per field, 409 code in use or belongs to a deleted job |
+| `PATCH /api/jobs/<jobcode>` | `jobdesc` (Edit Job) | 200 with `job` | 400 with `errors`, 404 not found or deleted |
+| `DELETE /api/jobs/<jobcode>` | none (Delete Job) | 200 | 404, 409 already deleted, 409 used by active job history (with `detail`) |
+| `POST /api/jobs/<jobcode>/restore` | none (Admin or Superadmin, and Delete Job) | 200 | 404, 409 already active |
+| `GET /api/employees/<empno>` | none | 200 with `employee` (dates as YYYY-MM-DD, no salary) | 404 not found or deleted |
+| `POST /api/employees` | `empno`, `lastname`, `firstname`, `gender`, `birthdate`, `hiredate` (Add Employee) | 201 with `employee` | 400 with `errors` per field, 409 number in use or belongs to a deleted employee |
+| `PATCH /api/employees/<empno>` | `lastname`, `firstname`, `gender`, `birthdate`, `hiredate` (Edit Employee) | 200 with `employee` | 400 with `errors` (including a hire date after the separation date or the first job record), 404 not found or deleted |
+
 Any endpoint can also return 500 for a database or server error. The details are in the Flask log.
 
 Wrong email, wrong password and an account with no password yet all give the same 401 message on purpose. A blocked or pending account is only named as such after the correct password is entered.
@@ -282,11 +490,16 @@ Passwords must be at least 8 characters and at most 72 bytes (bcrypt ignores any
 | `app/audit.py` | the name sent to the database's audit trail |
 | `app/navigation.py` | which modules a person may open, with their rights in each. The sidebar, the tiles and the server check all use it |
 | `app/routes/modules.py` | the module placeholder pages and `GET /api/me/rights` |
+| `app/customers.py`, `app/routes/customers.py` | the customer list, form, delete and restore |
+| `app/products.py`, `app/routes/products.py` | the product list, product page, form, delete and restore |
+| `app/prices.py`, `app/routes/prices.py` | price history and the lock on prices that sales used |
+| `app/employees.py`, `app/departments.py`, `app/jobs.py`, `app/routes/hr.py` | the employee list, departments and jobs, and the Human Resources screens to come |
+| `app/cli.py` | `flask --app app rights`, the check that every action is guarded by the right right |
 | `app/db.py` | the database connection. During a web request every caller shares one connection, so a page with several queries connects once |
 | `app/customers.py` | the customer list query: search, filter, sort and paging |
 | `app/routes/customers.py`, `app/templates/customers.html` | the Customers screen |
 | `app/security.py` | bcrypt hashing, token hashing, the session, `current_user()` and `@login_required` |
-| `app/permissions.py` | `@roles_required(...)`, `@right_required(...)`, `@module_required(...)`, `has_right()`, `has_module_access()`, and which roles may manage which |
+| `app/permissions.py` | `@roles_required(...)`, `@right_required(...)`, `@module_required(...)`, `@checks_module_inside(...)`, `has_right()`, `has_module_access()`, `action_flags()`, and which roles may manage which |
 | `app/mailer.py` | sends plain-text email through SMTP, or prints it when SMTP is not set up |
 | `app/templates/users.html`, `app/static/js/users.js` | the User Management page and its script |
 | `app/templates/set_password.html`, `forgot_password.html`, `reset_password.html` | the pages for the three link and form flows |
@@ -312,6 +525,35 @@ def reports():
     ...
 ```
 
+### Rights for each action (S2-DEV-08)
+
+Each screen has one table that says which right each action needs, and both the buttons and the server checks read it, so they can never disagree:
+
+| Screen | Table | Add | Edit | Delete (and Restore) |
+|---|---|---|---|---|
+| Customers | `RIGHTS` in `app/customers.py` | `customers.add` | `customers.edit` | `customers.delete` |
+| Products | `RIGHTS` in `app/products.py` | `products.add` | `products.edit` | `products.delete` |
+| Price history | `RIGHTS` in `app/prices.py` | `products.priceAdd` | `products.priceEdit` | `products.priceDelete` |
+| Departments | `RIGHTS` in `app/departments.py` | `hr.deptAdd` | `hr.deptEdit` | `hr.deptDelete` |
+| Jobs | `RIGHTS` in `app/jobs.py` | `hr.jobAdd` | `hr.jobEdit` | `hr.jobDelete` |
+| Employees | `RIGHTS` in `app/employees.py` | `hr.empAdd` | `hr.empEdit` | `hr.empDelete` (S3-DEV-05) |
+
+- Routes check with `@right_required(RIGHTS["add"])`, never with a typed code.
+- Pages pass `**action_flags(granted, RIGHTS, see_deleted)` to the template, which gives `can_add`, `can_edit`, `can_delete` and `can_restore`. Restore also needs Admin or Superadmin, because only they see deleted records. An action not in the table yet (Employees has no delete until S3-DEV-05) is simply off.
+- Opening a module's screens takes any one right of that module, as the guide's rights catalogue has no "view" rights.
+- When a new screen is built, give it a `RIGHTS` table the same way, add the table to `screen_rights()` in `app/cli.py`, and add its addresses to `MODULE_PATHS` there.
+
+**Check it with one command.** `flask --app app rights` lists every route and what it needs (sign-in, role, module or right), then fails with exit code 1 if:
+
+- a route that changes data (POST, PUT, PATCH, DELETE) checks no role or right, apart from the sign-in and password routes, which are public on purpose,
+- a route checks a right that is not in the `permission` table,
+- a right in a built screen's `RIGHTS` table is not checked by any route,
+- a route under a module's addresses (`/customers`, `/products`, `/prices`, `/hr` and their `/api/` addresses) checks a right from another module.
+
+It also lists the rights no screen uses yet, which doubles as a list of the screens still to build.
+
+Run it before opening a pull request that adds or changes routes. A page that checks its module inside its own code (the list pages do, to reuse the result for the sidebar) is marked with `@checks_module_inside("customer")` under `@login_required`, so the command can see the check. That decorator only labels the page: the page must still call `module_access()` and `abort(403)`.
+
 Role checks only decide who can open a page. To check an individual right, use `@right_required` for a route, or `has_right(...)` in code. Superadmins always pass, and the codes are the ones in the Rights dialog, such as `customers.add` or `reports.topSales`. Hide buttons the person cannot use, but the server check is the protection. To guard a whole module, use `@module_required("hr")`: one right in the module is enough. The module codes are `customer`, `product`, `hr`, `sales` and `reports`.
 
 ```python
@@ -325,7 +567,7 @@ def new_customer():
 
 **Database connections.** Call `get_connection()` and keep the usual pattern: `conn = get_connection()`, then `with conn, conn.cursor() as cur:`, then `conn.close()` in a `finally`. During a web request every caller shares one connection. `close()` does nothing then, and the app closes it when the request ends, which keeps pages with several queries fast. In scripts and the shell each call opens its own.
 
-Not built yet: the other module screens (Product, Human Resources, Sales and Reports are placeholders under `/modules/...`, and later sprints build them and guard each action with `@right_required`), Add, Edit, Delete and Restore for customers (S2-DEV-02 and S2-DEV-03), a screen to read the audit log, a separate "verify your email" step before approval (the link emailed on approval already proves ownership of the address), and lockout after repeated failed sign-ins.
+Not built yet: the other module screens (employee delete and restore, the profile and job history in Human Resources; Sales and Reports are placeholders under `/modules/...`, and later sprints build them and guard each action with `@right_required`), a screen to read the audit log, a separate "verify your email" step before approval (the link emailed on approval already proves ownership of the address), and lockout after repeated failed sign-ins.
 
 Known limits: resetting a password does not sign out sessions that are already open elsewhere. They end after 8 hours, or as soon as the account is blocked. The User Management list has no paging, and Edit User cannot change an email. Superadmin accounts come from the database seed and cannot be created or demoted on the screen. Only rights changes tell the database who is acting. The stamp of other writes (add, edit, block, approve, roles) still records the database login. An Admin can grant any right, including ones they do not hold themselves. The sidebar is on the main page and the module pages only, not yet on the User Management page.
 

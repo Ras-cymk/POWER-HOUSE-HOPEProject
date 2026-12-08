@@ -48,6 +48,7 @@ def roles_required(*roles):
                 abort(403)
             return view(*args, **kwargs)
 
+        wrapped.required_roles = roles  # read by `flask rights` (app/cli.py)
         return wrapped
 
     return decorator
@@ -80,6 +81,7 @@ def right_required(perm_code):
                 abort(403)
             return view(*args, **kwargs)
 
+        wrapped.required_right = perm_code  # read by `flask rights` (app/cli.py)
         return wrapped
 
     return decorator
@@ -110,6 +112,40 @@ def module_required(module_code):
                 abort(403)
             return view(*args, **kwargs)
 
+        wrapped.required_module = module_code  # read by `flask rights` (app/cli.py)
         return wrapped
+
+    return decorator
+
+
+def action_flags(granted, rights, see_deleted):
+    """The can_add, can_edit, can_delete and can_restore flags a screen's buttons follow.
+
+    rights is the module's RIGHTS table (for example app.customers.RIGHTS), the same
+    table its routes pass to @right_required, so a button and the server check can
+    never ask for different rights. granted is the set of codes the person holds.
+    Restore takes the Delete right and a role that can see deleted records.
+    An action missing from the table (a screen still being built) is off.
+    """
+    def holds(action):
+        return action in rights and rights[action] in granted
+
+    return {
+        "can_add": holds("add"),
+        "can_edit": holds("edit"),
+        "can_delete": holds("delete"),
+        "can_restore": see_deleted and holds("delete"),
+    }
+
+
+def checks_module_inside(module_code):
+    """Marks a page that checks module access in its own code (to reuse the result
+    for the sidebar) rather than through @module_required, so `flask rights` can see
+    the check. It does not check anything itself: the page must call module_access()
+    and abort(403) as the list pages do."""
+
+    def decorator(view):
+        view.required_module = module_code
+        return view
 
     return decorator

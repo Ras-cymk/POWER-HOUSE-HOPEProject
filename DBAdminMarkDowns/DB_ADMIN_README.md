@@ -146,11 +146,56 @@ Golden rules
 | `.env` shows up in `git status` | `.gitignore` is missing the `.env` line. Add it, then run `git rm --cached .env`. |
 
 
-## 10. Project layout
+## 10. Project layout 
+### Note: This layout encompasses what files is made by the DB Admin
 
-
-TBA
-
+```
+power-house-hopeproject/
+├── app/                                                         # Python web application (routes, auth, RBAC, templates, static)
+├── db/                                                          # DB Admin CLI utilities and automated verification scripts
+│   ├── migrate.py                                               # Sequential transactional migration runner (status / apply)
+│   ├── issue_set_password_links.py                              # One-time SHA-256 token generator for initial superadmin passwords
+│   ├── test_audit_user.py                                       # Automated audit_user() & transaction-local session test
+│   ├── test_search_performance.py                               # Synthetic 25k–75k row index benchmark (Customer, Product, HR)
+│   └── backup_restore.py                                        # Safe pg_dump / pg_restore wrapper with row-count verification
+├── DBAdminMarkDowns/                                            # DB Admin & cross-role SQL reference manuals
+│   ├── DB_ADMIN_README.md                                       # Master setup guide + Addenda S1-DBA-03 through S4-DBA-06
+│   ├── SPRINT2_TEST_DATA_ASSUMPTIONS.md
+│   └── SPRINT3_TEST_DATA_ASSUMPTIONS_S3-DBA-05.md
+├── docs/                                                        # Sprint planning and test documentation
+├── Tester/                                                      # QA test plans and execution checklists
+├── supabase/migrations/                                         # 27 sequential, immutable SQL migrations (Sprints 1–4)
+│   ├── 20261026000100_enable_extensions.sql                     # S1-DBA-01
+│   ├── 20261031000100_hope_base_tables.sql                      # S1-DBA-02
+│   ├── 20261031000200_hope_sample_data.sql                      # S1-DBA-02
+│   ├── 20261031000300_hope_audit_soft_delete.sql                # S1-DBA-02
+│   ├── 20261031000400_hope_lock_down_public_api.sql             # S1-DBA-02
+│   ├── 20261031120100_auth_rights_tables.sql                    # S1-DBA-03
+│   ├── 20261031120200_auth_rights_soft_delete_and_lock_down.sql # S1-DBA-03
+│   ├── 20261102000200_seed_roles_modules_rights.sql             # S1-DBA-04
+│   ├── 20261102000300_password_reset_token_table.sql            # S1-DBA-04
+│   ├── 20261102000400_seed_superadmin_accounts.sql              # S1-DBA-05
+│   ├── 20261103000100_audit_user_logged_in_name.sql             # S1-DBA-06
+│   ├── 20261104000100_customer_product_indexes.sql              # S2-DBA-01
+│   ├── 20261104000200_price_as_of.sql                           # S2-DBA-02
+│   ├── 20261105000100_require_payterm_and_unit.sql              # S2-DBA-03
+│   ├── 20261105000200_child_delete_check_errors.sql             # S2-DBA-04
+│   ├── 20261106000100_demo_data_customer_product_price.sql      # S2-DBA-05 
+│   ├── 20261109000100_employee_current_job.sql                  # S3-DBA-01
+│   ├── 20261109000200_job_history_unique_effdate.sql            # S3-DBA-02
+│   ├── 20261109000300_link_app_user_to_employee.sql             # S3-DBA-03
+│   ├── 20261110000100_employee_department_job_delete_checks.sql # S3-DBA-04
+│   ├── 20261110000200_hr_demo_data.sql                          # S3-DBA-05
+│   ├── 20261111000100_employee_search_indexes.sql               # S3-DBA-06
+│   ├── 20261112000100_sales_totals_and_line_amounts.sql         # S4-DBA-01
+│   ├── 20261113000100_payment_balance_view.sql                  # S4-DBA-02
+│   ├── 20261114000100_report_queries_and_views.sql              # S4-DBA-03
+│   ├── 20261115000100_audit_log_query_and_indexes.sql           # S4-DBA-04
+│   └── 20261116000100_sales_delete_check_detail.sql             # S4-DBA-05
+├── .env.example                                                 # Template for DATABASE_URL and RESTORE_DATABASE_URL
+├── .gitignore                                                   # Excludes .env, .venv/, and backups/
+└── requirements.txt                                             # Python dependencies (psycopg2-binary, python-dotenv, etc.)
+```
 
 
 ## 11. Who to ask
@@ -168,13 +213,15 @@ Anything else - Post it in the GC
 
 ---
 
-## ADDENDA (one per task ID)
+# ADDENDA (one per task ID)
 
 Each addendum below belongs to **one task** and can be read on its own. New tasks add a new addendum at the bottom.
 
 | Addendum | Task | Migration file(s) | What it covers |
 |---|---|---|---|
 | [0](#addendum-0-how-to-run-the-examples-all-tasks) | All tasks | n/a | How to run the sample SQL safely |
+| [S1-DBA-01](#addendum-s1-dba-01-team-database-setup-migration-runner-and-student-setup-readme) | S1-DBA-01 | `db/migrate.py`, `supabase/migrations/20261026000100_enable_extensions.sql`, `.env.example`, `.gitignore`, `requirements.txt` | Team database, migration runner, setup README |
+| [S1-DBA-02](#addendum-s1-dba-02-hope-base-tables-and-sample-data) | S1-DBA-02 | `20261031000100` to `20261031000400` | HOPE base tables, sample data, audit and soft delete, lock-down |
 | [S1-DBA-03](#addendum-s1-dba-03-login-and-rights-tables) | S1-DBA-03 | `20261101000100_auth_rights_tables.sql`, `20261101000200_auth_rights_soft_delete_and_lock_down.sql` | `app_user`, `role`, `module`, `permission`, `user_permission` |
 | [S1-DBA-04](#addendum-s1-dba-04-password-reset-token-table) | S1-DBA-04 | `20261102000100_password_reset_token.sql` | `password_reset_token` |
 | [S1-DBA-05](#addendum-s1-dba-05-seed-data) | S1-DBA-05 | `20261102000200_seed_roles_modules_rights.sql`, `20261102000300_seed_superadmin_accounts.sql`, `db/issue_set_password_links.py` | Roles, modules, the 36 rights, superadmin accounts, one-time set-password links |
@@ -190,7 +237,13 @@ Each addendum below belongs to **one task** and can be read on its own. New task
 | [S3-DBA-03](#addendum-s3-dba-03-link-app_userempno-to-employee) | S3-DBA-03 | `20261109000300_link_app_user_to_employee.sql` | `app_user.empno`, `app_user_empno_uq`, `app_user_active` |
 | [S3-DBA-04](#addendum-s3-dba-04-child-record-delete-checks-for-employee-department-and-job) | S3-DBA-04 | `20261110000100_employee_department_job_delete_checks.sql` | `trg_check_children()`, HR delete-check indexes |
 | [S3-DBA-05](#addendum-s3-dba-05-hr-demo-data) | S3-DBA-05 | `20261110000200_hr_demo_data.sql` | Demo departments, jobs, employees and job history |
-
+| [S3-DBA-06](#addendum-s3-dba-06-indexes-and-backuprestore-script) | S3-DBA-06 | `20261111000100_employee_search_indexes.sql`, `db/test_search_performance.py`, `db/backup_restore.py` | Employee search indexes, extended performance check, backup and restore |
+| [S4-DBA-01](#addendum-s4-dba-01-sales-totals-and-line-amounts) | S4-DBA-01 | `20261112000100_sales_totals_and_line_amounts.sql` | `salesdetail_amounts`, `sales_totals`, `sales_total_amount()` |
+| [S4-DBA-02](#addendum-s4-dba-02-payment-balance-view) | S4-DBA-02 | `20261113000100_payment_balance_view.sql` | `sales_balances`, `customer_balances`, `sales_balance_amount()`, `payment_transno_ix` |
+| [S4-DBA-03](#addendum-s4-dba-03-report-queries-all-7-reports-module-queries) | S4-DBA-03 | `20261114000100_report_queries_and_views.sql` | `rpt_product_master`, `rpt_active_employees`, `rpt_all_employees`, `rpt_employee_job_history`, `rpt_top_customers()`, `rpt_top_products()`, `rpt_top_sales()`, `sales_salesdate_ix` |
+| [S4-DBA-04](#addendum-s4-dba-04-audit-log-query-with-filters) | S4-DBA-04 | `20261115000100_audit_log_query_and_indexes.sql` | `audit_log_view`, `search_audit_log()`, 5 `audit_log` indexes |
+| [S4-DBA-05](#addendum-s4-dba-05-verify-delete-rules-for-sales-with-details-or-payments) | S4-DBA-05 | `20261116000100_sales_delete_check_detail.sql` | `trg_check_children()` `DETAIL` message for `sales` |
+| [S4-DBA-06](#addendum-s4-dba-06-final-db-review-rebuild-from-migrations-backup-docs) | S4-DBA-06 | n/a (verification & docs PR) | Clean-slate migration rebuild drill, final security/schema audit, release backup |
 ---
 
 ## ADDENDUM 0: How to run the examples (all tasks)
@@ -1466,7 +1519,7 @@ python db/test_search_performance.py
 Use `--rows 20000` if your connection times out (the default is 50000 customers, 25000 products and 75000 prices).
 
 What it does:
-1. Makes **temporary copies** of `customer`, `product` and `pricehist`, with the same columns and the **same indexes copied from the real tables**.
+1. Makes **temporary copies** of `customer`, `product`, `pricehist` (and, since S3-DBA-06, `employee` and `jobhistory`), with the same columns and the **same indexes copied from the real tables**.
 2. Fills them with generated rows and analyzes them.
 3. Times the search queries twice: once as PostgreSQL normally plans them, and once with index scans forbidden.
 4. **Rolls everything back.** Nothing is saved, and the real tables are never touched.
@@ -1477,8 +1530,8 @@ What it does:
 test                                              indexes   no index   faster   index used?
 customer search, rare text '...'                    0.8ms     40.0ms      50x   yes
 ...
-PASS  A rare customer search uses an index
-PASS  The price lookup for a product list uses the price index
+PASS  A rare customer search can use an index
+PASS  The price lookup for a product list can use the price index
 INFO  A 1-character search did NOT use an index (trigram indexes need at least 3 characters).
 ```
 
@@ -1486,20 +1539,22 @@ The numbers above are only an example of the layout. Timings depend on your Supa
 
 | Row | Healthy result |
 |---|---|
-| Customer or product search, rare text | Index used, much faster than "no index" |
-| Search with no match (`zzz`) | Index used. It is the biggest win: PostgreSQL rules out every row without reading them. |
-| Search with 3 characters | Index used |
-| Search with 1 character | **Index not used, and that is expected.** A trigram index needs at least 3 characters. |
-| Product list: price for 50 products | Index used (`pricehist_prodcode_effdate_ix`) |
+| Customer or product search, rare text | `yes`, much faster than "no index" (or `if forced`, see below) |
+| Search with no match (`zzz`) | `yes`. It is the biggest win: PostgreSQL rules out every row without reading them. |
+| Search with 3 characters | `yes` |
+| Search with 1 character | **`no`, and that is expected.** A trigram index needs at least 3 characters. |
+| Product list: price for 50 products | `yes` (`pricehist_prodcode_effdate_ix`) |
 
-The script exits with code 0 when the two PASS checks pass, and 1 when one fails.
+The script exits with code 0 when all the PASS checks pass (two for customers and products, and since S3-DBA-06 two more for employees), and 1 when one fails.
+
+**A check passes when an index can serve the query.** In the last column, `yes` means PostgreSQL chose the index on its own. `if forced` means it chose a plain scan on its own, which is normal when a table is small enough that reading it all is cheap, but it did use the index when plain scans were switched off. So the index works. `no` means no index could serve the query, and that is a real problem.
 
 ### What to do with the result
 
 | You see | It means | Do this |
 |---|---|---|
-| FAIL: rare search does not use an index | An index is missing, or the query searches a column that has none | Run check 1 of the S2-DBA-01 addendum. Ask the Developers for the exact search SQL and compare its columns with the indexed ones. |
-| FAIL: price lookup does not use the index | `pricehist_prodcode_effdate_ix` is missing, or the query changed shape | Confirm the index exists, and make sure the Developers call `price_as_of()` |
+| FAIL: no index can serve the rare search | An index is missing, or the query searches a column that has none | Run check 1 of the S2-DBA-01 addendum. Ask the Developers for the exact search SQL and compare its columns with the indexed ones. |
+| FAIL: no index can serve the price lookup | `pricehist_prodcode_effdate_ix` is missing, or the query changed shape | Confirm the index exists, and make sure the Developers call `price_as_of()` |
 | 1-character search is slow | Expected | Ask the Developers to require **at least 3 characters** before searching |
 | Everything is fast even with "no index" | The generated data is too small for your server | Run with a larger `--rows` |
 
@@ -2506,3 +2561,1347 @@ select * from employee_job_as_of('E0001', '2027-02-01');
 - Never put real people, real salaries or real company data in demo data.
 
 ## END OF ADDENDUM S3-DBA-05
+
+
+---
+
+## ADDENDUM S3-DBA-06: Indexes and backup/restore script
+
+**Task:** Indexes and backup/restore script.
+**For:** the DB Admin. Developers only need the search advice at the end.
+
+This task has three parts:
+
+| Part | What it is |
+|---|---|
+| A. Employee search indexes | `20261111000100_employee_search_indexes.sql` |
+| B. Performance check, extended | `db/test_search_performance.py` now also covers the employee search and the current-job lookup |
+| C. Backup and restore | `db/backup_restore.py` |
+
+---
+
+### A. Employee search indexes
+
+The employee list (S3-DEV-03) searches employee number, last name and first name with `ilike '%text%'`. Same as the customer and product search (S2-DBA-01), every searched column gets a trigram index, because PostgreSQL can only use the indexes for an `OR` if **every** column in it has one.
+
+| Index | Column |
+|---|---|
+| `employee_empno_trgm_ix` | `employee.empno` |
+| `employee_lastname_trgm_ix` | `employee.lastname` |
+| `employee_firstname_trgm_ix` | `employee.firstname` |
+
+Not added on purpose: the department and job lists (tiny, no search), job history lookups (already covered by the primary key and the S3-DBA-02 index), the delete-check lookups (S3-DBA-04 added those), and sorting by name (the table is small).
+
+If a Developer adds another column to the employee search, tell the DB Admin so it gets an index too.
+
+**Check it** (expected: 3 rows):
+
+```sql
+select tablename, indexname from pg_indexes
+where schemaname = 'public' and indexname like 'employee\_%\_trgm\_ix' order by indexname;
+```
+
+### B. The performance check, extended
+
+```bash
+python db/test_search_performance.py
+```
+
+It now also builds temporary copies of `employee` and `jobhistory` (25000 employees and 75000 job history rows by default), and adds three employee search rows and one lookup row. All of it is rolled back, like before.
+
+| New row | Healthy result |
+|---|---|
+| Employee search, rare text | `yes`, or `if forced` (see below). Much faster than "no index" either way. |
+| Employee search, no match | `yes` or `if forced` |
+| Employee search, 1 character | `no` (expected: trigram indexes need 3 characters) |
+| Employee list: current job for 50 employees | `yes` or `if forced` |
+
+The script now ends with **four PASS lines** and exits with code 0. A check passes when an index **can** serve the query. `if forced` in the last column means PostgreSQL preferred a plain scan on its own, which is normal at modest table sizes, but used the index when plain scans were switched off, so the index works and the line still PASSes. Only `no` is a real problem. It also prints the indexes it copied from the real tables, and under every FAIL it says why (for example a missing migration) and what the planner chose. A FAIL means:
+
+| FAIL | Do this |
+|---|---|
+| A rare employee search cannot use an index | Read the line under FAIL. If it says the real employee table has fewer than 3 search indexes, apply `20261111000100_employee_search_indexes.sql` and run the check again. If the indexes exist, ask the Developer for the exact search SQL and compare its columns. |
+| The current-job lookup cannot use an index | The lines under FAIL show what the planner chose, normally and with plain scans switched off. If both are plain scans, the S3-DBA-02 index is not serving the lookup. Add a new migration with `create index jobhistory_empno_effdate_desc_ix on jobhistory (empno, effdate desc) where not is_deleted;` and run the check again. |
+
+Read the table the same way as in the S2-DBA-06 addendum: compare the "indexes" and "no index" columns with each other. I have not run it on the real database, so put the result table in your PR.
+
+---
+
+### C. Backup and restore
+
+#### Why
+
+Rows can never be hard-deleted here, and a bad migration or a wrong bulk update cannot simply be undone. A backup is your own copy of the whole database. Check what automatic backups your Supabase plan includes. This script gives you a copy of your own either way.
+
+#### One-time setup
+
+1. **Install the PostgreSQL client tools.** You need `pg_dump` and `pg_restore` (no Docker, and no database server). Check:
+   ```bash
+   pg_dump --version
+   pg_restore --version
+   ```
+   If they are not found:
+   - Windows: install PostgreSQL from postgresql.org (only the "Command Line Tools" are needed), then add its `bin` folder (for example `C:\Program Files\PostgreSQL\16\bin`) to PATH and open a **new** terminal.
+   - Mac: `brew install libpq`, then `brew link --force libpq`.
+   - Linux: `sudo apt install postgresql-client`.
+
+   `pg_dump` must be the **same version as the database or newer**. The script checks this and says so.
+2. **Keep backups out of Git.** Add this line to `.gitignore`. The script refuses to make a backup until it is there:
+   ```
+   backups/
+   ```
+3. **Create a second database to practise on.** A second free Supabase project is enough. Never use the team's database for this.
+4. **Tell the script about it.** Add this line to your `.env` (the Session pooler string of the **second** project) and to `.env.example` with a placeholder:
+   ```
+   RESTORE_DATABASE_URL=postgresql://postgres.SECOND_PROJECT_REF:PASSWORD@aws-0-REGION.pooler.supabase.com:5432/postgres
+   ```
+
+#### Commands
+
+```bash
+python db/backup_restore.py backup --dry-run                     # show the command, run nothing
+python db/backup_restore.py backup                               # backups/hope_YYYYMMDD_HHMMSS.dump + .counts.json
+python db/backup_restore.py restore backups/FILE.dump --dry-run  # show the command, run nothing
+python db/backup_restore.py restore backups/FILE.dump --yes      # restore into the SECOND database
+python db/backup_restore.py restore backups/FILE.dump --yes --clean   # replace what is already in the second database
+python db/backup_restore.py verify backups/FILE.dump             # compare row counts again, any time
+```
+
+#### Safety rules built into the script
+
+| Rule | How |
+|---|---|
+| A restore never goes into the team database | It needs its own `RESTORE_DATABASE_URL`, and refuses if that points to the same Supabase project as `DATABASE_URL`, even through a different host |
+| A restore must be confirmed | It does nothing without `--yes` |
+| It will not overwrite by accident | It refuses a target that already has tables unless you add `--clean` |
+| Passwords stay off the command line | They are passed through environment settings, never in the command or on screen |
+| Backups stay out of Git | It refuses to run if `backups/` is not ignored |
+| Old tools are caught | It refuses if `pg_dump` is older than the database |
+
+#### What a backup holds
+
+The `public` schema (tables, data, views, functions, triggers, indexes, row-level security and access rights) and the `supabase_migrations` history, so `python db/migrate.py status` still shows everything as applied after a restore. Next to the dump, a `.counts.json` file records how many rows each table had. `verify` compares the restored database with it.
+
+**Not in a backup, so do these again after restoring into a new project:**
+
+| Not included | What to do |
+|---|---|
+| The database webhook on `app_user` (it is a trigger that calls a Supabase function) | Create it again (Integrations, Database Webhooks). `pg_restore` will report one error for it. That is expected. |
+| Edge Functions and their secrets | Deploy and set them again |
+| `.env` files and GitHub secrets | Update `DATABASE_URL` everywhere (each person's `.env`, and the GitHub secret if used) |
+| Supabase dashboard settings and any Supabase Auth users | Not used by this app. Set the dashboard settings again by hand. |
+
+#### The restore drill (do this once, and put the output in your PR)
+
+1. `python db/backup_restore.py backup`
+2. `python db/backup_restore.py restore backups/FILE.dump --yes`
+3. Check the last lines say **`PASS  Every table has the same number of rows as the backup.`**
+4. Point a copy of `.env` at the second database and run `python db/migrate.py status`. Everything should show as `applied`.
+5. In the second database's SQL Editor, check the protections came back (expected: the first returns 0 rows, the other two return the numbers shown):
+   ```sql
+   select grantee, table_name from information_schema.role_table_grants
+   where table_schema = 'public' and table_name like '%\_active' and grantee in ('anon', 'authenticated');   -- 0 rows
+   select count(*) from pg_tables where schemaname = 'public' and rowsecurity;                              -- every table
+   select count(*) from audit_log;                                                                          -- same as the team database
+   ```
+
+#### If the team database is ever lost
+
+1. Create a **new** Supabase project.
+2. Put its connection string in `RESTORE_DATABASE_URL`.
+3. `python db/backup_restore.py restore backups/LATEST.dump --yes`, then check for `PASS`.
+4. Switch everyone's `DATABASE_URL` to the new project, and update the GitHub secret if one is used.
+5. Do the "not included" list above, and run the lock-down checks from step 5.
+
+The script cannot restore into the team database, on purpose. Replacing it with a new project is the safe way.
+
+#### How often
+
+Before each sprint review and before any risky migration or bulk change. Keep the last three or so, and delete older ones.
+
+#### Keep backups private
+
+A backup holds **password hashes, personal data and salaries**. Do not commit it, email it, or put it in the group chat. Keep it on your own computer or in a private place the team trusts, and delete copies you no longer need.
+
+### Common errors (S3-DBA-06)
+
+| Error says | Cause |
+|---|---|
+| `pg_dump was not found` | The PostgreSQL client tools are not installed, or not on PATH. Open a new terminal after adding them. |
+| `pg_dump is version N but the database is version M` | Install a newer client (same version as the database or newer) |
+| `The backups/ folder is not in .gitignore` | Add the line `backups/` to `.gitignore` |
+| `RESTORE_DATABASE_URL is missing` | Add it to `.env` (the second database) |
+| `REFUSED: RESTORE_DATABASE_URL points to the same database` | It names the team project. Use the second project's string. |
+| `already has N table(s) in 'public'` | The second database is not empty. Use `--clean`, or a fresh project. |
+| `password authentication failed` or a timeout | A wrong password, or you used the Direct connection instead of the Session pooler |
+| `Restore finished with errors` | Read the messages. A missing webhook function or role is expected. Anything else, check with `verify`. |
+| `FAIL ... table(s) differ` | A table has a different row count than the backup. If people edited the database while the backup ran, run it again at a quiet time. |
+
+### Advice for Developers (search)
+
+- Require at least 3 characters before searching the employee list, wait for a pause in typing, and page the results (see the S2-DBA-06 addendum).
+- Search only the indexed columns: employee number, last name, first name.
+
+### Rules (S3-DBA-06)
+
+- Never add or drop an index by hand in the dashboard. Use a migration.
+- Never restore into the team database, and never commit a backup.
+- Never edit a migration after it is merged. Fix a mistake with a new one.
+
+## END OF ADDENDUM S3-DBA-06
+
+
+---
+
+## ADDENDUM S4-DBA-01: Sales totals and line amounts
+
+**Task:** Query: sales totals and line amounts (`S4-DBA-01`).
+**Migration file:** `supabase/migrations/20261112000100_sales_totals_and_line_amounts.sql`
+**For:** the **DB Admin** (apply, verify, and lock down), **Developers** (building Sales list, Sale Details, Payments, and Reports in `S4-DEV-01`–`S4-DEV-07`), and **Testers** (verifying line amounts, historical prices, and totals in `S4-TST-01`–`S4-TST-05`).
+
+
+
+---
+
+### Before you start
+
+* Sprints 1–3 DB Admin migrations must be applied—specifically `20261031000100_hope_base_tables.sql`, `20261031000300_hope_audit_soft_delete.sql`, `20261031000400_hope_lock_down_public_api.sql`, `20261104000100_customer_product_indexes.sql`, and `20261104000200_price_as_of.sql`.
+* Check migration status:
+```bash
+python db/migrate.py status
+
+```
+
+
+`20261112000100_sales_totals_and_line_amounts.sql` must show as `applied`. If it shows `PENDING`, run `python db/migrate.py`.
+
+---
+
+### What it adds
+
+Because `salesdetail` only stores `(transno, prodcode, quantity)` and product prices change over time in `pricehist`, this migration adds database-level views and a helper function so every screen and report calculates prices and totals identically:
+
+| Object | Type | What it does |
+| --- | --- | --- |
+| `salesdetail_amounts` | View | Active line items (`salesdetail` + `sales` + `product`) with historical `unitprice` resolved via `price_as_of(prodcode, salesdate)` and computed `line_amount` (`numeric(12,2)`). |
+| `sales_totals` | View | Active sales headers joined with `customer` and `employee`, plus aggregated `line_count`, `total_quantity`, and `total_amount` (`numeric(12,2)`). |
+| `sales_total_amount(transno)` | Function | Returns the active `total_amount` (`numeric(12,2)`) for a single transaction number (`0.00` if it has no active lines). |
+
+### The calculation rules
+
+| Situation | Result |
+| --- | --- |
+| Unit price on a line item | Resolved using `price_as_of(sd.prodcode, s.salesdate)` — **never** today's current price. |
+| Line amount formula | `ROUND(COALESCE(sd.quantity, 0) * COALESCE(unitprice, 0), 2)::numeric(12,2)` |
+| Line item is soft-deleted (`salesdetail.is_deleted = true`) | Excluded from `salesdetail_amounts`, `line_count`, `total_quantity`, and `total_amount`. |
+| Sale header is soft-deleted (`sales.is_deleted = true`) | Excluded from both `salesdetail_amounts` and `sales_totals`. |
+| Active sale header has 0 active line items | Still appears in `sales_totals` with `line_count = 0`, `total_quantity = 0.00`, and `total_amount = 0.00`. |
+| Product has no price on or before `salesdate` | `unitprice` is `NULL` in `salesdetail_amounts` and contributes `0.00` to `line_amount` / `total_amount`. |
+
+---
+
+### 1. For the DB Admin: Apply, check, and verify
+
+#### Step 1: Apply the migration
+
+```bash
+python db/migrate.py
+
+```
+
+#### Step 2: Check objects and API lockdown (SQL Editor, read-only)
+
+```sql
+-- 1. Confirm both views and the helper function exist
+select table_name from information_schema.views
+where table_schema = 'public' and table_name in ('salesdetail_amounts', 'sales_totals');       -- 2 rows
+
+select routine_name from information_schema.routines
+where routine_schema = 'public' and routine_name = 'sales_total_amount';                      -- 1 row
+
+-- 2. Confirm PostgREST public roles (anon, authenticated) have zero privileges
+select grantee, table_name, privilege_type
+from information_schema.role_table_grants
+where table_schema = 'public'
+  and table_name in ('salesdetail_amounts', 'sales_totals')
+  and grantee in ('anon', 'authenticated');                                                   -- 0 rows
+
+```
+
+#### Step 3: Verify against sample data (read-only)
+
+Both totals below come from the HOPE sample dataset:
+
+```sql
+-- Single transaction check (TR000001 -> 3284.70)
+select transno, salesdate, custno, custname, salesperson_name, line_count, total_amount,
+       public.sales_total_amount(transno) as fn_check
+from public.sales_totals
+where transno = 'TR000001';
+
+-- Grand total across all active sample sales (expected: 688935.47)
+select round(sum(total_amount), 2) as grand_total
+from public.sales_totals;
+
+```
+
+#### Step 4: Edge-case test (rolls back automatically, nothing saved)
+
+Run as a single block in the SQL Editor to prove historical price resolution, soft-deleted line exclusion, and zero-line header handling:
+
+```sql
+do $$
+declare
+    v_cust     text;
+    v_emp      text;
+    v_before   numeric;
+    v_after    numeric;
+    v_deleted  numeric;
+    v_lines    int;
+begin
+    select custno into v_cust from customer where not is_deleted order by custno limit 1;
+    select empno  into v_emp  from employee where not is_deleted order by empno  limit 1;
+
+    -- Throwaway product with two price effective dates
+    insert into product (prodcode, description, unit) values ('ZS0001', 'Sales Total Test', 'pc');
+    insert into pricehist (effdate, prodcode, unitprice) values
+        ('2026-01-01', 'ZS0001', 100.00),
+        ('2026-06-01', 'ZS0001', 150.00);
+
+    -- Sale 1: dated before the June price increase (qty 2 @ 100.00 = 200.00)
+    insert into sales (transno, salesdate, custno, empno) values ('ZT000001', '2026-03-15', v_cust, v_emp);
+    insert into salesdetail (transno, prodcode, quantity) values ('ZT000001', 'ZS0001', 2);
+    select total_amount into v_before from public.sales_totals where transno = 'ZT000001';
+
+    -- Sale 2: dated after the June price increase (qty 2 @ 150.00 = 300.00)
+    insert into sales (transno, salesdate, custno, empno) values ('ZT000002', '2026-07-01', v_cust, v_emp);
+    insert into salesdetail (transno, prodcode, quantity) values ('ZT000002', 'ZS0001', 2);
+    select total_amount into v_after from public.sales_totals where transno = 'ZT000002';
+
+    -- Soft-delete the line item on Sale 2 -> total_amount must drop to 0.00 and line_count to 0
+    update salesdetail set is_deleted = true where transno = 'ZT000002' and prodcode = 'ZS0001';
+    select total_amount, line_count into v_deleted, v_lines from public.sales_totals where transno = 'ZT000002';
+
+    raise exception 'TEST RESULT (rolled back, nothing saved): march_total=% | july_total=% | after_line_delete_total=% (lines=%)',
+        v_before, v_after, v_deleted, v_lines;
+end;
+$$;
+
+```
+
+**Expected message:** `march_total=200.00 | july_total=300.00 | after_line_delete_total=0.00 (lines=0)`. (The SQL Editor displays `raise exception` as an error—this is intentional so the transaction rolls back cleanly.)
+
+---
+
+### 2. For Developers: How to use these views in Python/Flask
+
+Always query `sales_totals` and `salesdetail_amounts` through the server's `DATABASE_URL` connection (`app/db.py`). Do **not** recalculate `quantity * unitprice` in Python or Jinja templates, or rounding and price-as-of logic may drift across screens.
+
+#### A. Sales list screen (`S4-DEV-01`)
+
+```python
+# Active sales list with search (User role, or Active tab for Admin/Superadmin)
+sql = """
+    SELECT transno, salesdate, custno, custname, payterm,
+           empno, salesperson_name, line_count, total_quantity, total_amount
+      FROM public.sales_totals
+     WHERE (%s = '' OR transno ILIKE %s OR custname ILIKE %s OR salesperson_name ILIKE %s)
+     ORDER BY salesdate DESC, transno DESC
+"""
+
+```
+
+* **Admin / Superadmin "Inactive" or "All" tabs (`S4-DEV-07`):** Because `sales_totals` filters `WHERE NOT s.is_deleted`, query the base `sales` table joined to `customer` and `employee` when displaying soft-deleted sales headers on the Inactive/All tabs.
+
+#### B. Sale Details screen (`S4-DEV-02`)
+
+```python
+# Line items for a single transaction
+sql = """
+    SELECT transno, prodcode, product_description, unit,
+           quantity, unitprice, line_amount
+      FROM public.salesdetail_amounts
+     WHERE transno = %s
+     ORDER BY prodcode
+"""
+
+```
+
+* **Auto-filling unit price on Add/Edit line item:** When a user selects a product on the Sale Detail modal, fetch its price as of the header's `salesdate`:
+```python
+sql = "SELECT public.price_as_of(%s, %s) AS unitprice"
+
+```
+
+
+If `unitprice` is `None`, show a dash (`—`) and block saving the line item until a valid price exists on or before `salesdate`.
+
+#### C. Payments & Reports (`S4-DEV-03`, `S4-DEV-05`, `S4-DEV-06`)
+
+* **Remaining balance (`S4-DBA-02` / `S4-DEV-06`):** Compare `sales_totals.total_amount` against `COALESCE(SUM(payment.amount), 0)` where `NOT payment.is_deleted`.
+* **Top Customers / Top Products / Top Sales (`S4-DEV-05`):** Aggregate directly from `sales_totals` and `salesdetail_amounts` filtered by `salesdate BETWEEN %s AND %s`.
+
+#### Rules for Developers
+
+* **Never store `unitprice` in `salesdetail`:** The table intentionally has no `unitprice` column. Always let `price_as_of(prodcode, salesdate)` and `salesdetail_amounts` compute it.
+* **Wrap all writes in `withUser(...)`:** Every `INSERT` or `UPDATE` on `sales` or `salesdetail` must set `app.username` in the transaction so `stamp` and `audit_log` record the logged-in user (`S1-DBA-06`).
+* **Enforce permissions server-side:** Check `sales.detailView`, `sales.detailAdd`, `sales.detailEdit`, `sales.detailDelete`, and `sales.delete` in Flask routes—not just by hiding buttons in templates.
+
+---
+
+### 3. For Testers: Verification & Acceptance Checklist
+
+Use this checklist when executing **S4-TST-01** (*sales transaction and price-as-of-date*) and **S4-TST-02** (*payment and balance tests*):
+
+| Test Case | Steps to Execute | Expected Result |
+| --- | --- | --- |
+| **TC-01: Header total matches sum of lines** | Open an existing sale (e.g., `TR000001`) and compare the header total on the Sales list against the sum of all line amounts in Sale Details. | `TR000001` shows `total_amount = 3,284.70`, matching the exact sum of its line items. |
+| **TC-02: Historical price lock-in** | Create or view a sale dated **before** a product's latest price change (e.g., using `DM0001`, which is `13.75` before `2027-01-01` and `14.50` on/after `2027-01-01`). | The line item uses the price effective on `salesdate` (`13.75`), **not** a future or newer price. |
+| **TC-03: Changing sale date updates price lookup** | Edit a sale header's `salesdate` across a product's price effective boundary and reload Sale Details. | `unitprice` and `line_amount` update to match `price_as_of(prodcode, new_salesdate)`. |
+| **TC-04: Soft-deleting a line item** | Soft-delete one line item (`salesdetail.is_deleted = true`) on a multi-line sale. | The deleted line disappears from active details; `line_count` decreases by 1 and `total_amount` decreases by that line's `line_amount`. |
+| **TC-05: Empty sale header (0 lines)** | Create a new sale header with no line items yet (or soft-delete all of its lines). | The sale still appears in the active Sales list with `line_count = 0` and `total_amount = 0.00`. |
+| **TC-06: Soft-deleted sale header** | Soft-delete an active sale header (after deleting its child lines/payments per `S4-DBA-05`). | The sale disappears from the User role's active list (`sales_totals`), and appears only on the Admin/Superadmin Inactive/All tabs. |
+| **TC-07: Product with no price on sale date** | Attempt to add a product with no `pricehist` row on or before `salesdate` (e.g., `DM0006`). | Unit price displays as `—` (`NULL`) and does not crash the page with a `NoneType` multiplication error. |
+
+---
+
+### Common errors (S4-DBA-01)
+
+| Error says | Cause |
+| --- | --- |
+| `function price_as_of(character varying, date) does not exist` | `S2-DBA-02` (`20261104000200_price_as_of.sql`) is not applied yet. Run `python db/migrate.py`. |
+| `permission denied for view sales_totals` (or `salesdetail_amounts`) | The request came through Supabase's public PostgREST API (`anon`/`authenticated`). Query via the Flask server's `DATABASE_URL` pool instead. |
+| `line_amount` shows `0.00` for a newly added product | That product has no active `pricehist` row with `effdate <= salesdate`. Add an effective price in Product Price History first. |
+| Header `total_amount` does not change after deleting a line | The app deleted from a local cached variable instead of re-querying `sales_totals`, or `salesdetail.is_deleted` was not set to `true`. |
+
+### Rules (S4-DBA-01)
+
+* **Never edit a merged migration.** Fix any future view or rounding adjustments with a new timestamped migration file.
+* **Keep calculations in the database.** `salesdetail_amounts` and `sales_totals` are the single source of truth for line amounts and transaction totals across the Sales, Payments, and Reports modules.
+
+## END OF ADDENDUM S4-DBA-01
+
+
+---
+
+## ADDENDUM S4-DBA-02: Payment balance view
+
+**Task:** Payment balance view (`S4-DBA-02`).
+**Migration file:** `supabase/migrations/20261113000100_payment_balance_view.sql`
+**For:** the **DB Admin** (apply, verify, and lock down), **Developers** (building Record Payment in `S4-DEV-03` and Balance Views in `S4-DEV-06`), and **Testers** (executing payment and balance tests in `S4-TST-02`).
+
+---
+
+### Before you start
+
+- `S4-DBA-01` (`20261112000100_sales_totals_and_line_amounts.sql`) must be applied first because `sales_balances` builds on `public.sales_totals`.
+- Check migration status:
+  ```bash
+  python db/migrate.py status
+  ```
+  `20261113000100_payment_balance_view.sql` must show as `applied`. If it shows `PENDING`, run `python db/migrate.py`.
+
+---
+
+### What it adds
+
+| Object | Type | What it does |
+|---|---|---|
+| `sales_balances` | View | Active sales transactions with `total_amount`, `payment_count`, `amount_paid`, `balance` (`total_amount - amount_paid`), `last_paydate`, and `payment_status`. |
+| `customer_balances` | View | Active customers with aggregated `transaction_count`, `total_sales`, `total_paid`, `total_balance`, and `unpaid_or_partial_count`. |
+| `sales_balance_amount(transno)` | Function | Returns the remaining active balance (`numeric(12,2)`) for a single transaction number. |
+| `payment_transno_ix` | Partial Index | Indexes `payment(transno) WHERE NOT is_deleted` to speed up per-transaction payment sums and delete-rule checks (`S4-DBA-05`). |
+
+### The balance & status rules
+
+| Condition | `balance` | `payment_status` |
+|---|---|---|
+| `total_amount = 0` and `amount_paid = 0` | `0.00` | `No Lines` |
+| `amount_paid = 0` and `total_amount > 0` | `total_amount` | `Unpaid` |
+| `0 < amount_paid < total_amount` | `total_amount - amount_paid` | `Partial` |
+| `amount_paid >= total_amount` (and `total_amount > 0`) | `0.00` (or negative if overpaid) | `Paid` |
+| Soft-deleted payment (`payment.is_deleted = true`) | Excluded from `amount_paid` and `payment_count` | Recalculates automatically |
+| Soft-deleted sale (`sales.is_deleted = true`) | Excluded from `sales_balances` and `customer_balances` | Excluded |
+
+---
+
+### 1. For the DB Admin: Apply, check, and verify
+
+#### Step 1: Apply the migration
+```bash
+python db/migrate.py
+```
+
+#### Step 2: Check objects, index, and API lockdown (SQL Editor, read-only)
+```sql
+-- 1. Confirm both views, function, and index exist
+select table_name from information_schema.views
+where table_schema = 'public' and table_name in ('sales_balances', 'customer_balances');         -- 2 rows
+
+select routine_name from information_schema.routines
+where routine_schema = 'public' and routine_name = 'sales_balance_amount';                        -- 1 row
+
+select indexname from pg_indexes
+where schemaname = 'public' and indexname = 'payment_transno_ix';                                 -- 1 row
+
+-- 2. Confirm PostgREST public roles (anon, authenticated) have zero privileges
+select grantee, table_name, privilege_type
+from information_schema.role_table_grants
+where table_schema = 'public'
+  and table_name in ('sales_balances', 'customer_balances')
+  and grantee in ('anon', 'authenticated');                                                       -- 0 rows
+```
+
+#### Step 3: Verify against sample data (read-only)
+```sql
+-- Check sample transaction balances and statuses
+select payment_status, count(*) as tx_count, sum(total_amount) as sales_sum, sum(amount_paid) as paid_sum, sum(balance) as balance_sum
+from public.sales_balances
+group by payment_status
+order by payment_status;
+
+-- Check top customer balances
+select custno, custname, transaction_count, total_sales, total_paid, total_balance, unpaid_or_partial_count
+from public.customer_balances
+where transaction_count > 0
+order by total_balance desc, custno
+limit 10;
+```
+
+#### Step 4: Edge-case test (rolls back automatically, nothing saved)
+Run as a single block in the SQL Editor to verify `Unpaid -> Partial -> Paid` transitions and soft-deleted payment reversal:
+```sql
+do $$
+declare
+    v_cust   text;
+    v_emp    text;
+    v_s1     text;  v_b1 numeric;
+    v_s2     text;  v_b2 numeric;
+    v_s3     text;  v_b3 numeric;
+    v_s4     text;  v_b4 numeric;
+begin
+    select custno into v_cust from customer where not is_deleted order by custno limit 1;
+    select empno  into v_emp  from employee where not is_deleted order by empno  limit 1;
+
+    insert into product (prodcode, description, unit) values ('ZP9001', 'Balance Test Item', 'pc');
+    insert into pricehist (effdate, prodcode, unitprice) values ('2026-01-01', 'ZP9001', 500.00);
+
+    -- Sale for 1,000.00 (qty 2 @ 500.00)
+    insert into sales (transno, salesdate, custno, empno) values ('ZB000001', '2026-05-01', v_cust, v_emp);
+    insert into salesdetail (transno, prodcode, quantity) values ('ZB000001', 'ZP9001', 2);
+
+    -- 1. Before any payment -> Unpaid, balance = 1000.00
+    select payment_status, balance into v_s1, v_b1 from public.sales_balances where transno = 'ZB000001';
+
+    -- 2. First payment of 400.00 -> Partial, balance = 600.00
+    insert into payment (orno, paydate, amount, transno) values ('OR900001', '2026-05-05', 400.00, 'ZB000001');
+    select payment_status, balance into v_s2, v_b2 from public.sales_balances where transno = 'ZB000001';
+
+    -- 3. Second payment of 600.00 -> Paid, balance = 0.00
+    insert into payment (orno, paydate, amount, transno) values ('OR900002', '2026-05-10', 600.00, 'ZB000001');
+    select payment_status, balance into v_s3, v_b3 from public.sales_balances where transno = 'ZB000001';
+
+    -- 4. Soft-delete second payment -> reverts to Partial, balance = 600.00
+    update payment set is_deleted = true where orno = 'OR900002';
+    select payment_status, balance into v_s4, v_b4 from public.sales_balances where transno = 'ZB000001';
+
+    raise exception 'TEST RESULT (rolled back, nothing saved): unpaid=% (%) | partial=% (%) | paid=% (%) | after_delete=% (%)',
+        v_s1, v_b1, v_s2, v_b2, v_s3, v_b3, v_s4, v_b4;
+end;
+$$;
+```
+**Expected message:** `unpaid=Unpaid (1000.00) | partial=Partial (600.00) | paid=Paid (0.00) | after_delete=Partial (600.00)`. (The SQL Editor displays `raise exception` as an error—this is intentional so the transaction rolls back cleanly.)
+
+---
+
+### 2. For Developers: How to use these views in Python/Flask
+
+#### A. Per-transaction balance view (`S4-DEV-06` & `S4-DEV-03`)
+```python
+sql = """
+    SELECT transno, salesdate, custno, custname, payterm,
+           salesperson_name, line_count, total_amount,
+           payment_count, amount_paid, balance, last_paydate, payment_status
+      FROM public.sales_balances
+     WHERE (%s = '' OR transno ILIKE %s OR custname ILIKE %s)
+       AND (%s = 'ALL' OR payment_status = %s)
+     ORDER BY salesdate DESC, transno DESC
+"""
+```
+
+#### B. Per-customer balance view (`S4-DEV-06`)
+```python
+sql = """
+    SELECT custno, custname, address, payterm,
+           transaction_count, total_sales, total_paid, total_balance, unpaid_or_partial_count
+      FROM public.customer_balances
+     WHERE (%s = '' OR custno ILIKE %s OR custname ILIKE %s)
+     ORDER BY total_balance DESC, custname ASC
+"""
+```
+
+#### C. Recording a payment (`S4-DEV-03`)
+1. Before inserting into `payment`, check the transaction's current balance using `SELECT public.sales_balance_amount(%s)` (or read `balance` from `sales_balances`).
+2. Validate in Python that `amount > 0` and (unless overpayments are allowed by business rules) `amount <= balance`.
+3. Wrap the `INSERT INTO payment (orno, paydate, amount, transno) ...` in `withUser(...)` so `stamp` and `audit_log` record the logged-in user.
+
+---
+
+### 3. For Testers: Verification & Acceptance Checklist
+
+Use this checklist when executing **S4-TST-02** (*Payment and balance tests*):
+
+| Test Case | Steps to Execute | Expected Result |
+|---|---|---|
+| **TC-01: New sale starts Unpaid** | Create a sale with line items totaling `1,000.00` and no payments. | `sales_balances` shows `amount_paid = 0.00`, `balance = 1,000.00`, and `payment_status = 'Unpaid'`. |
+| **TC-02: Partial payment updates balance** | Record a payment of `400.00` against that transaction. | `amount_paid = 400.00`, `balance = 600.00`, `payment_count = 1`, and `payment_status = 'Partial'`. |
+| **TC-03: Final payment marks Paid** | Record a second payment of `600.00` against the same transaction. | `amount_paid = 1,000.00`, `balance = 0.00`, `payment_count = 2`, and `payment_status = 'Paid'`. |
+| **TC-04: Customer balance aggregation** | Open the Customer Balance view for a customer with multiple transactions (some Paid, some Partial/Unpaid). | `total_sales`, `total_paid`, and `total_balance` equal the exact sums across all of that customer's active transactions. |
+| **TC-05: Soft-deleting a payment** | Soft-delete an active payment (`payment.is_deleted = true`). | `amount_paid` decreases by the deleted payment's amount, `balance` increases accordingly, and `payment_status` updates (`Paid` -> `Partial` or `Unpaid`). |
+| **TC-06: Editing sale lines recalculates balance** | Add or remove a line item on a `Partial` or `Paid` sale. | `total_amount` and `balance` recalculate automatically (`new_total_amount - amount_paid`). |
+
+---
+
+### Common errors (S4-DBA-02)
+
+| Error says | Cause |
+|---|---|
+| `relation "public.sales_totals" does not exist` | `S4-DBA-01` (`20261112000100_sales_totals_and_line_amounts.sql`) is not applied yet. Apply it first. |
+| `duplicate key value violates unique constraint "payment_pkey"` | The Official Receipt number (`orno`) already exists (including soft-deleted payment rows). Ensure auto-numbering checks `payment` without filtering `is_deleted`. |
+| `permission denied for view sales_balances` (or `customer_balances`) | The call came through Supabase's public PostgREST API. Always query via the Flask server's `DATABASE_URL` pool. |
+
+### Rules (S4-DBA-02)
+
+- **Never edit a merged migration.** Fix any future status label or view changes with a new timestamped migration.
+- **Do not store running balances in `sales` or `customer` tables.** Computing `balance` dynamically in `sales_balances` and `customer_balances` prevents desynchronization when line items or payments are edited or soft-deleted.
+
+## END OF ADDENDUM S4-DBA-02
+
+
+---
+
+## ADDENDUM S4-DBA-03: Report queries (all 7 Reports module queries)
+
+**Task:** Report queries: master list, active/all employees, employee job history, Top Customers/Products/Sales (date range, Top N) (`S4-DBA-03`).
+**Migration file:** `supabase/migrations/20261114000100_report_queries_and_views.sql`
+**For:** the **DB Admin** (apply, verify, and lock down), **Developers** (building Reports Part 1 & 2 in `S4-DEV-04` and `S4-DEV-05`), and **Testers** (testing all 7 reports, filters, and permissions in `S4-TST-03`).
+
+---
+
+### Before you start
+
+- `S4-DBA-01` (`salesdetail_amounts`, `sales_totals`) and `S4-DBA-02` (`sales_balances`) must be applied first.
+- Check migration status:
+  ```bash
+  python db/migrate.py status
+  ```
+  `20261114000100_report_queries_and_views.sql` must show as `applied`. If it shows `PENDING`, run `python db/migrate.py`.
+
+---
+
+### What it adds (mapped to the 7 permission codes)
+
+| # | Report Name | Required Right (`permission`) | Database Object | Filter Parameters |
+|---|---|---|---|---|
+| 1 | Product Master List | `reports.productMaster` | `rpt_product_master` (View) | None (all active products) |
+| 2 | Active Employees | `reports.activeEmployees` | `rpt_active_employees` (View) | None (`NOT is_deleted` and `sepdate IS NULL`) |
+| 3 | All Employees | `reports.allEmployees` | `rpt_all_employees` (View) | None (`NOT is_deleted`, includes separated) |
+| 4 | Employee Job History | `reports.empJobHistory` | `rpt_employee_job_history` (View) | Optional `empno` / `deptcode` filter in `WHERE` |
+| 5 | Top Customers | `reports.topCustomers` | `rpt_top_customers(start_date, end_date, top_n)` | `p_start_date`, `p_end_date`, `p_top_n` |
+| 6 | Top Products | `reports.topProducts` | `rpt_top_products(start_date, end_date, top_n)` | `p_start_date`, `p_end_date`, `p_top_n` |
+| 7 | Top Sales | `reports.topSales` | `rpt_top_sales(start_date, end_date, top_n)` | `p_start_date`, `p_end_date`, `p_top_n` |
+
+Also adds `sales_salesdate_ix` (`sales(salesdate DESC) WHERE NOT is_deleted`) so date-range queries stay fast as sales grow.
+
+### Key business rules
+
+| Rule | How the database enforces it |
+|---|---|
+| **Active Employees vs. All Employees** | `rpt_active_employees` filters `WHERE sepdate IS NULL` (excludes staff who resigned/separated, such as `00015` and `E0002`). `rpt_all_employees` includes them and labels `employment_status` as `'Active'` or `'Separated'`. Both exclude soft-deleted (`is_deleted = true`) employees. |
+| **Historical pricing in Top Products / Customers / Sales** | Uses `salesdetail_amounts` and `sales_balances`, so revenue always reflects the unit price on `salesdate`, never today's price. |
+| **Optional date bounds** | Passing `NULL` for `p_start_date` or `p_end_date` leaves that bound open (so passing `(NULL, NULL, 10)` returns all-time Top 10). |
+| **Minimum Top N guard** | `GREATEST(COALESCE(p_top_n, 10), 1)` prevents invalid `0` or negative limits and defaults to `10` if omitted. |
+| **Zero-amount exclusion in Top-N** | Customers, products, or empty draft sales with `0.00` total in the selected period are excluded from Top-N rankings. |
+
+---
+
+### 1. For the DB Admin: Apply, check, and verify
+
+#### Step 1: Apply the migration
+```bash
+python db/migrate.py
+```
+
+#### Step 2: Check objects, index, and API lockdown (SQL Editor, read-only)
+```sql
+-- 1. Confirm all 4 report views exist
+select table_name from information_schema.views
+where table_schema = 'public'
+  and table_name in ('rpt_product_master', 'rpt_active_employees', 'rpt_all_employees', 'rpt_employee_job_history')
+order by table_name;                                                                              -- 4 rows
+
+-- 2. Confirm all 3 Top-N report functions exist
+select routine_name from information_schema.routines
+where routine_schema = 'public'
+  and routine_name in ('rpt_top_customers', 'rpt_top_products', 'rpt_top_sales')
+order by routine_name;                                                                            -- 3 rows
+
+-- 3. Confirm sales_salesdate_ix exists
+select indexname from pg_indexes
+where schemaname = 'public' and indexname = 'sales_salesdate_ix';                                 -- 1 row
+
+-- 4. Confirm PostgREST public roles (anon, authenticated) have zero privileges
+select grantee, table_name, privilege_type
+from information_schema.role_table_grants
+where table_schema = 'public'
+  and table_name like 'rpt\_%'
+  and grantee in ('anon', 'authenticated');                                                       -- 0 rows
+```
+
+#### Step 3: Smoke-test all 7 reports on sample/demo data (read-only)
+```sql
+-- Reports 1–4 row counts
+select 'rpt_product_master' as report, count(*) as rows from public.rpt_product_master
+union all
+select 'rpt_active_employees', count(*) from public.rpt_active_employees
+union all
+select 'rpt_all_employees', count(*) from public.rpt_all_employees
+union all
+select 'rpt_employee_job_history', count(*) from public.rpt_employee_job_history;
+
+-- Verify Active Employees < All Employees (separated employees excluded from Active)
+select empno, full_name, employment_status, sepdate
+from public.rpt_all_employees
+where sepdate is not null;
+
+-- Reports 5–7 (All-time Top 5 and 2011 date-range Top 5)
+select * from public.rpt_top_customers(null, null, 5);
+select * from public.rpt_top_products('2011-01-01', '2011-12-31', 5);
+select * from public.rpt_top_sales('2011-01-01', '2011-12-31', 5);
+```
+
+---
+
+### 2. For Developers: How to call each report in Python/Flask
+
+Every report route **must check the user's corresponding `reports.*` permission** on the server before running the query (Superadmin bypasses per-action checks as usual).
+
+#### Part 1 Reports (`S4-DEV-04`)
+```python
+# 1. Product Master List (requires 'reports.productMaster')
+SELECT prodcode, description, unit, current_unitprice
+  FROM public.rpt_product_master;
+
+# 2. Active Employees (requires 'reports.activeEmployees')
+SELECT empno, full_name, gender, birthdate, hiredate, jobcode, jobdesc, deptcode, deptname, job_since
+  FROM public.rpt_active_employees;
+
+# 3. All Employees (requires 'reports.allEmployees')
+SELECT empno, full_name, gender, birthdate, hiredate, sepdate, employment_status, jobdesc, deptname
+  FROM public.rpt_all_employees;
+
+# 4. Employee Job History (requires 'reports.empJobHistory')
+# Optional filter by employee (%s IS NULL OR empno = %s)
+SELECT empno, full_name, effdate, jobcode, jobdesc, deptcode, deptname, salary
+  FROM public.rpt_employee_job_history
+ WHERE (%s IS NULL OR empno = %s);
+```
+
+#### Part 2 Reports (`S4-DEV-05`)
+Pass `(start_date, end_date, top_n)` as bound parameters (`None` when a date input is left blank):
+```python
+# 5. Top Customers (requires 'reports.topCustomers')
+SELECT rank_no, custno, custname, payterm, transaction_count, total_sales, total_paid, total_balance
+  FROM public.rpt_top_customers(%s, %s, %s);
+
+# 6. Top Products (requires 'reports.topProducts')
+SELECT rank_no, prodcode, description, unit, order_count, total_quantity, total_revenue
+  FROM public.rpt_top_products(%s, %s, %s);
+
+# 7. Top Sales (requires 'reports.topSales')
+SELECT rank_no, transno, salesdate, custno, custname, salesperson_name, line_count, total_amount, payment_status
+  FROM public.rpt_top_sales(%s, %s, %s);
+```
+
+---
+
+### 3. For Testers: Verification & Acceptance Checklist
+
+Use this checklist when executing **S4-TST-03** (*Report tests: all seven reports — date range, Top N, per-report rights, Print / Save as PDF*):
+
+| Test Case | Steps to Execute | Expected Result |
+|---|---|---|
+| **TC-01: Per-report permission gating** | Log in as a `user` granted only `reports.productMaster` (and denied the other 6 `reports.*` rights). Try opening the Reports menu and navigating directly to the other 6 report URLs. | Only Product Master List is accessible; direct requests to the other 6 reports return `403 Forbidden`. |
+| **TC-02: Product Master List accuracy** | Run Product Master List and compare with the Product module. | Lists all active products (`is_deleted = false`), displays `—` where `current_unitprice` is `NULL` (e.g., `DM0006`), and excludes deleted products (`DM0004`). |
+| **TC-03: Active vs. All Employees** | Run both employee reports side by side. | Separated employees (e.g., `00015`, `E0002`) appear in **All Employees** with status `Separated` and their `sepdate`, but are excluded from **Active Employees**. Deleted employees (`E0003`) appear in neither. |
+| **TC-04: Employee Job History** | Run Employee Job History (all employees and filtered to a single employee). | Rows are ordered newest-effective-date first per employee, exclude soft-deleted job history rows (e.g., `E0008`'s `2026-10-01` row), and display formatted salaries. |
+| **TC-05: Top N limit enforcement** | Run Top Customers, Top Products, and Top Sales with `Top N = 3`, `5`, and `10`. | Each report returns at most `N` rows ranked strictly in descending order of total sales / revenue / amount. |
+| **TC-06: Date range filtering** | Run Top Customers, Top Products, and Top Sales with a narrow date range (e.g., `2011-01-01` to `2011-03-31`) vs. blank dates. | Only transactions whose `salesdate` falls inclusively within `[start_date, end_date]` are aggregated; transactions outside the range are excluded. |
+| **TC-07: Soft-deleted sales/lines excluded** | Soft-delete a sale header or line item and re-run Top Customers, Top Products, and Top Sales. | Deleted sales and deleted line items immediately disappear from all three Top-N reports. |
+
+---
+
+### Common errors (S4-DBA-03)
+
+| Error says | Cause |
+|---|---|
+| `relation "public.sales_balances" does not exist` | `S4-DBA-02` (`20261113000100_payment_balance_view.sql`) has not been applied yet. Apply `S4-DBA-01` and `S4-DBA-02` first. |
+| `function public.rpt_top_customers(unknown, unknown, integer) is not unique` | Passing literal `NULL` without casting in raw SQL (`rpt_top_customers(null, null, 5)` works because only one overload exists; avoid creating overloaded signatures). |
+| `permission denied for view rpt_product_master` (or function `rpt_top_*`) | Request came through Supabase's public PostgREST API. Always query through the Flask server's `DATABASE_URL` pool. |
+
+### Rules (S4-DBA-03)
+
+- **Never edit a merged migration.** Add a new timestamped migration if report columns or sort orders need adjustment.
+- **Keep report aggregations in PostgreSQL.** Developers should call `rpt_*` views and functions directly rather than fetching raw tables and grouping in Python.
+
+## END OF ADDENDUM S4-DBA-03
+
+
+---
+
+## ADDENDUM S4-DBA-04: Audit log query with filters
+
+**Task:** Audit log query with filters (`S4-DBA-04`).
+**Migration file:** `supabase/migrations/20261115000100_audit_log_query_and_indexes.sql`
+**For:** the **DB Admin** (apply, verify, and lock down), **Developers** (building the Superadmin Audit Log Viewer in `S4-DEV-08`), and **Testers** (verifying audit log entries, filters, and access restrictions in `S4-TST-04` and `S4-TST-05`).
+
+---
+
+### Before you start
+
+- `S1-DBA-02` (`audit_log`), `S1-DBA-06` (`audit_user()`), and `pg_trgm` extension (`extensions` schema) must be applied.
+- Check migration status:
+  ```bash
+  python db/migrate.py status
+  ```
+  `20261115000100_audit_log_query_and_indexes.sql` must show as `applied`. If it shows `PENDING`, run `python db/migrate.py`.
+
+---
+
+### What it adds
+
+| Object | Type | What it does |
+|---|---|---|
+| `audit_log_action_at_ix` | B-tree Index | Accelerates default reverse-chronological sorting (`action_at DESC, audit_id DESC`). |
+| `audit_log_table_action_at_ix` | B-tree Index | Accelerates filtering by `table_name` sorted by newest first. |
+| `audit_log_action_action_at_ix` | B-tree Index | Accelerates filtering by `action` (`ADD`, `EDIT`, `DELETE`, `RESTORE`). |
+| `audit_log_action_by_trgm_ix` | GIN Trigram Index | Accelerates `ILIKE` search on `action_by` (email / actor). |
+| `audit_log_record_key_trgm_ix` | GIN Trigram Index | Accelerates `ILIKE` search on `record_key` (e.g., `TR000001`, `C0001`, `00001`). |
+| `audit_log_view` | View | Adds `action_at_manila` (formatted `Asia/Manila` timestamp) and `changed_fields` (`text[]` listing modified columns on `EDIT` rows, excluding `stamp`). |
+| `search_audit_log(...)` | Function | Parameterized filter + pagination query supporting `table_name`, `action`, `action_by`, `search`, `start_date`, `end_date`, `limit`, and `offset`, plus `total_count` window column. |
+
+### Filter & timezone rules
+
+| Rule | Behavior |
+|---|---|
+| **Timezone alignment** | `p_start_date` and `p_end_date` are evaluated against `(action_at AT TIME ZONE 'Asia/Manila')::date` so date filters match the Philippine timestamps printed in `stamp` and `action_at_manila`. |
+| **Optional parameters** | Passing `NULL` or `''` for any filter ignores that filter. Calling `search_audit_log()` with no arguments returns the newest 50 rows across all tables. |
+| **Page size bounds** | `p_limit` is clamped between `1` and `500` (default `50`); `p_offset` is clamped to `>= 0`. |
+| **Total count included** | Every returned row includes `total_count` (total matching rows before `LIMIT`/`OFFSET`) so the UI can render page numbers (`Page X of Y`) in a single query. |
+| **Append-only protection** | `audit_log` remains strictly append-only (`trg_protect_audit_log` blocks `UPDATE`, `DELETE`, and `TRUNCATE`). |
+
+---
+
+### 1. For the DB Admin: Apply, check, and verify
+
+#### Step 1: Apply the migration
+```bash
+python db/migrate.py
+```
+
+#### Step 2: Check indexes, view, function, and API lockdown (SQL Editor, read-only)
+```sql
+-- 1. Confirm all 5 audit_log indexes exist
+select indexname from pg_indexes
+where schemaname = 'public' and tablename = 'audit_log' and indexname like 'audit_log_%\_ix'
+order by indexname;                                                                               -- 5 rows
+
+-- 2. Confirm view and function exist
+select table_name from information_schema.views
+where table_schema = 'public' and table_name = 'audit_log_view';                                  -- 1 row
+
+select routine_name from information_schema.routines
+where routine_schema = 'public' and routine_name = 'search_audit_log';                            -- 1 row
+
+-- 3. Confirm PostgREST public roles (anon, authenticated) have zero privileges
+select grantee, table_name, privilege_type
+from information_schema.role_table_grants
+where table_schema = 'public'
+  and table_name in ('audit_log', 'audit_log_view')
+  and grantee in ('anon', 'authenticated');                                                       -- 0 rows
+```
+
+#### Step 3: Smoke-test filtered queries (read-only)
+```sql
+-- Latest 10 audit entries across all tables
+select audit_id, action_at_manila, table_name, action, record_key, action_by, changed_fields, total_count
+from public.search_audit_log(null, null, null, null, null, null, 10, 0);
+
+-- Filter by table = 'customer' and action = 'EDIT'
+select audit_id, action_at_manila, record_key, action_by, changed_fields, old_values, new_values
+from public.search_audit_log('customer', 'EDIT', null, null, null, null, 20, 0);
+```
+
+---
+
+### 2. For Developers: Using `search_audit_log` in the Audit Log Viewer (`S4-DEV-08`)
+
+#### A. Access control rule
+- **Superadmin only:** Check `session["user"]["role_code"] == "superadmin"` on every route and API endpoint serving the Audit Log Viewer. Return `403 Forbidden` for `admin` and `user` roles.
+
+#### B. Calling `search_audit_log(...)` from Python/Flask
+Escape `%` and `_` in free-text inputs (`action_by`, `search`) before passing them to SQL so literal underscores in emails or keys are matched accurately:
+
+```python
+def escape_like(value: str | None) -> str | None:
+    if not value or not value.strip():
+        return None
+    return value.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+sql = """
+    SELECT audit_id, table_name, action, record_key, action_by,
+           action_at_manila, changed_fields, old_values, new_values, total_count
+      FROM public.search_audit_log(%s, %s, %s, %s, %s, %s, %s, %s)
+"""
+params = (
+    table_name or None,          # e.g. 'customer', 'sales', 'payment', or None
+    action or None,              # 'ADD', 'EDIT', 'DELETE', 'RESTORE', or None
+    escape_like(action_by),      # partial actor email/name or None
+    escape_like(search),         # partial record_key / table / actor or None
+    start_date or None,          # 'YYYY-MM-DD' or None
+    end_date or None,            # 'YYYY-MM-DD' or None
+    page_size,                   # e.g. 25 or 50
+    (page - 1) * page_size,      # offset
+)
+```
+
+#### C. Dropdown options for the UI filter bar
+- **Action dropdown:** `ALL`, `ADD`, `EDIT`, `DELETE`, `RESTORE`
+- **Table dropdown:** Can be populated dynamically with `SELECT DISTINCT table_name FROM public.audit_log ORDER BY table_name;` (or static list: `customer`, `product`, `pricehist`, `department`, `job`, `employee`, `jobhistory`, `sales`, `salesdetail`, `payment`).
+- **Diff / Details modal:** Use `changed_fields` to highlight modified keys between `old_values` and `new_values` when `action = 'EDIT'`.
+
+---
+
+### 3. For Testers: Verification & Acceptance Checklist
+
+Use this checklist when testing the Audit Log Viewer (`S4-DEV-08` / `S4-TST-04` / `S4-TST-05`):
+
+| Test Case | Steps to Execute | Expected Result |
+|---|---|---|
+| **TC-01: Superadmin-only access** | Log in as `user` and `admin`, then attempt to view the sidebar link or navigate directly to the Audit Log URL. | Link is hidden; direct URL access returns `403 Forbidden`. Only `superadmin` can open it. |
+| **TC-02: ADD / EDIT / DELETE / RESTORE capture** | Perform one Add, Edit, Soft Delete, and Restore on a record (e.g., a Customer or Sale) while signed in as a known user, then refresh the Audit Log Viewer. | Four entries appear with matching `table_name`, `action`, `record_key`, `action_by` (logged-in user's email), and `changed_fields` populated on the `EDIT` row. |
+| **TC-03: Filter by table & action** | Select `table_name = 'sales'` and `action = 'ADD'`. | Only `ADD` entries for `sales` are displayed, and pagination total updates to match. |
+| **TC-04: Filter by actor & record key** | Search by a user's email in `action_by` and a transaction/customer code in `search`. | Matching rows return case-insensitively (`ILIKE`); underscores (`_`) in emails do not act as wildcards. |
+| **TC-05: Date range filter (Manila time)** | Filter with `start_date` and `end_date` set to today's Philippine date. | Today's actions appear; actions outside the date range are excluded. |
+| **TC-06: Pagination** | Navigate between Page 1 and Page 2 when `total_count > page_size`. | Rows advance without duplicates or skips, and `total_count` stays consistent across pages. |
+
+---
+
+### Common errors (S4-DBA-04)
+
+| Error says | Cause |
+|---|---|
+| `operator class "gin_trgm_ops" does not exist` | `pg_trgm` extension is not enabled in the `extensions` schema (`20261026000100_enable_extensions.sql`). |
+| `action_by` shows `postgres.xxxx` instead of a user's email | A Developer route wrote to a table without calling `withUser(...)` (`set_config('app.username', ..., true)`). |
+| `audit_log is append-only.` | Someone attempted an `UPDATE` or `DELETE` on `audit_log`. This trigger protection is intentional. |
+
+### Rules (S4-DBA-04)
+
+- **Never edit a merged migration.** Fix any future filter or column changes with a new timestamped migration.
+- **Never attach `trg_audit_log` to `app_user` or `password_reset_token` without stripping `password_hash` and `token_hash`** from `to_jsonb(OLD)` / `to_jsonb(NEW)`.
+
+## END OF ADDENDUM S4-DBA-04
+
+
+---
+
+## ADDENDUM S4-DBA-05: Verify delete rules for sales with details or payments
+
+**Task:** Verify delete rules for sales with details or payments (`S4-DBA-05`).
+**Migration file:** `supabase/migrations/20261116000100_sales_delete_check_detail.sql`
+**For:** the **DB Admin** (apply and run verification suite), **Developers** (building Sales soft delete and restore in `S4-DEV-07`), and **Testers** (testing delete guards and restore flows in `S4-TST-01`, `S4-TST-02`, and `S4-TST-05`).
+
+---
+
+### Before you start
+
+- `S1-DBA-02`, `S2-DBA-04`, `S3-DBA-04`, and `S4-DBA-02` (`payment_transno_ix`) must be applied.
+- Check migration status:
+  ```bash
+  python db/migrate.py status
+  ```
+  `20261116000100_sales_delete_check_detail.sql` must show as `applied`. If it shows `PENDING`, run `python db/migrate.py`.
+
+---
+
+### The rules
+
+A sale header, sale line, or payment is "deleted" by setting `is_deleted = true`. Hard deletes (`DELETE` and `TRUNCATE`) are blocked on all three tables (`sales`, `salesdetail`, `payment`):
+
+| Table | Refused while it has active | Allowed when |
+|---|---|---|
+| `sales` | `salesdetail` rows **or** `payment` rows | It has 0 active sale lines and 0 active payments (either never added, or all soft-deleted first). |
+| `salesdetail` | *(leaf child table)* | Always allowed to soft-delete (provided the user has `sales.detailDelete`). |
+| `payment` | *(leaf child table)* | Always allowed to soft-delete (subject to app-level payment rights). |
+
+Restoring (`is_deleted = false`) is never blocked by the trigger.
+
+### What this task changes
+
+In `S2-DBA-04` and `S3-DBA-04`, `trg_check_children()` was upgraded to return error code `23503`, constraint `has_active_children`, and a human-readable `DETAIL` string for `customer`, `product`, `employee`, `department`, and `job`—but the `WHEN 'sales'` branch had been left with an empty `DETAIL`. This migration populates `DETAIL` for `sales`:
+
+```text
+Cannot delete sales row: 3 active related record(s) still exist.
+DETAIL: 2 active sale line(s) and 1 active payment(s) still exist for this sale.
+```
+
+---
+
+### 1. For the DB Admin: Apply, check, and verify
+
+#### Step 1: Apply the migration
+```bash
+python db/migrate.py
+```
+
+#### Step 2: Check foreign keys and triggers on `sales`, `salesdetail`, and `payment` (read-only)
+```sql
+-- 1. Confirm every table with a foreign key pointing to sales is checked by trg_check_children()
+select conrelid::regclass as child_table, conname as foreign_key, confrelid::regclass as parent_table
+from pg_constraint
+where contype = 'f' and confrelid = 'sales'::regclass
+order by child_table::text;                                                                       -- 2 rows: payment, salesdetail
+
+-- 2. Confirm all triggers on sales, salesdetail, and payment are active
+select event_object_table as table_name, trigger_name, event_manipulation, action_timing
+from information_schema.triggers
+where event_object_schema = 'public'
+  and event_object_table in ('sales', 'salesdetail', 'payment')
+order by event_object_table, trigger_name;                                                        -- 13 rows total
+```
+
+#### Step 3: Run the 9-case verification block (rolls back automatically, nothing saved)
+Run as a single block in the SQL Editor to test every delete, cascade-order, restore, and hard-delete scenario:
+```sql
+do $$
+declare
+    result  text := '';
+    v_c     text;
+    v_d     text;
+    v_cust  text;
+    v_emp   text;
+    v_prod  text;
+begin
+    select custno   into v_cust from customer where not is_deleted order by custno   limit 1;
+    select empno    into v_emp  from employee where not is_deleted order by empno    limit 1;
+    select prodcode into v_prod from product  where not is_deleted order by prodcode limit 1;
+
+    -- Setup throwaway sale ZS900001 with 1 line item and 1 payment
+    insert into sales (transno, salesdate, custno, empno) values ('ZS900001', current_date, v_cust, v_emp);
+    insert into salesdetail (transno, prodcode, quantity) values ('ZS900001', v_prod, 1);
+    insert into payment (orno, paydate, amount, transno) values ('OR990001', current_date, 10.00, 'ZS900001');
+
+    -- 1. Sale with BOTH active line item and active payment -> refused
+    begin
+        update sales set is_deleted = true where transno = 'ZS900001';
+        result := result || E'\n1  sale with line + payment: DELETED (wrong)';
+    exception when foreign_key_violation then
+        get stacked diagnostics v_c = constraint_name, v_d = pg_exception_detail;
+        result := result || E'\n1  sale with line + payment: refused [' || v_c || '] ' || v_d;
+    end;
+
+    -- 2. Soft-delete the line item only; active payment still blocks -> refused
+    update salesdetail set is_deleted = true where transno = 'ZS900001' and prodcode = v_prod;
+    begin
+        update sales set is_deleted = true where transno = 'ZS900001';
+        result := result || E'\n2  sale with payment only: DELETED (wrong)';
+    exception when foreign_key_violation then
+        get stacked diagnostics v_c = constraint_name, v_d = pg_exception_detail;
+        result := result || E'\n2  sale with payment only: refused [' || v_c || '] ' || v_d;
+    end;
+
+    -- 3. Soft-delete the payment too; now 0 active children -> allowed
+    update payment set is_deleted = true where orno = 'OR990001';
+    begin
+        update sales set is_deleted = true where transno = 'ZS900001';
+        result := result || E'\n3  sale after all lines & payments deleted: deleted (ok)';
+    exception when others then
+        result := result || E'\n3  sale after all lines & payments deleted: refused (wrong) [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 4. Restore the deleted sale -> allowed
+    begin
+        update sales set is_deleted = false where transno = 'ZS900001';
+        result := result || E'\n4  restore deleted sale: restored (ok)';
+    exception when others then
+        result := result || E'\n4  restore deleted sale: refused (wrong) [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 5. Sale with active line item only (no payments) -> refused
+    update salesdetail set is_deleted = false where transno = 'ZS900001' and prodcode = v_prod;
+    begin
+        update sales set is_deleted = true where transno = 'ZS900001';
+        result := result || E'\n5  sale with line only: DELETED (wrong)';
+    exception when foreign_key_violation then
+        get stacked diagnostics v_c = constraint_name, v_d = pg_exception_detail;
+        result := result || E'\n5  sale with line only: refused [' || v_c || '] ' || v_d;
+    end;
+
+    -- 6. Brand-new empty sale (never had lines or payments) -> allowed
+    insert into sales (transno, salesdate, custno, empno) values ('ZS900002', current_date, v_cust, v_emp);
+    begin
+        update sales set is_deleted = true where transno = 'ZS900002';
+        result := result || E'\n6  empty sale with no children: deleted (ok)';
+    exception when others then
+        result := result || E'\n6  empty sale with no children: refused (wrong) [' || SQLSTATE || '] ' || SQLERRM;
+    end;
+
+    -- 7, 8, 9. Hard DELETE refused on sales, salesdetail, and payment
+    begin
+        delete from sales where transno = 'ZS900002';
+        result := result || E'\n7  hard delete sales: ALLOWED (wrong)';
+    exception when others then
+        result := result || E'\n7  hard delete sales: refused [' || SQLSTATE || ']';
+    end;
+
+    begin
+        delete from salesdetail where transno = 'ZS900001';
+        result := result || E'\n8  hard delete salesdetail: ALLOWED (wrong)';
+    exception when others then
+        result := result || E'\n8  hard delete salesdetail: refused [' || SQLSTATE || ']';
+    end;
+
+    begin
+        delete from payment where orno = 'OR990001';
+        result := result || E'\n9  hard delete payment: ALLOWED (wrong)';
+    exception when others then
+        result := result || E'\n9  hard delete payment: refused [' || SQLSTATE || ']';
+    end;
+
+    raise exception E'TEST RESULT (rolled back, nothing saved):%', result;
+end;
+$$;
+```
+
+**Expected** (the SQL Editor shows it as an error, which is intended):
+
+| Line | Expected |
+|---|---|
+| 1 | `refused [has_active_children] 1 active sale line(s) and 1 active payment(s) still exist for this sale.` |
+| 2 | `refused [has_active_children] 0 active sale line(s) and 1 active payment(s) still exist for this sale.` |
+| 3 | `deleted (ok)` |
+| 4 | `restored (ok)` |
+| 5 | `refused [has_active_children] 1 active sale line(s) and 0 active payment(s) still exist for this sale.` |
+| 6 | `deleted (ok)` |
+| 7–9 | `refused [P0001]` |
+
+---
+
+### 2. For Developers: Handling Sale Delete & Restore in Python/Flask (`S4-DEV-07`)
+
+#### A. Catching `has_active_children` when deleting a sale
+Match the exact `23503` + `has_active_children` handling used for Customers (`S2-DBA-04`) and Employees (`S3-DBA-04`):
+
+```python
+import psycopg2
+
+try:
+    with with_user(conn, current_user_email) as cur:
+        cur.execute(
+            "UPDATE public.sales SET is_deleted = TRUE WHERE transno = %s",
+            (transno,),
+        )
+except psycopg2.Error as e:
+    if e.pgcode == "23503" and e.diag.constraint_name == "has_active_children":
+        return jsonify({
+            "ok": False,
+            "message": "This sale cannot be deleted yet.",
+            "detail": e.diag.message_detail,
+        }), 409
+    raise
+```
+
+#### B. Important UI & Workflow Rules for `S4-DEV-07`
+- **No silent cascade:** Soft-deleting a sale header does **not** automatically soft-delete its `salesdetail` lines or `payment` rows. Users must soft-delete active line items and payments first before the sale header can be soft-deleted.
+- **Restoring a sale header does NOT automatically restore its old lines or payments:** When an Admin/Superadmin restores a soft-deleted sale (`SET is_deleted = FALSE`), remind them (or show in the UI) that previously soft-deleted line items or payments remain soft-deleted unless restored individually.
+- **Permission checks:** Enforce `sales.delete` on the server for soft-deleting/restoring headers, and `sales.detailDelete` for soft-deleting/restoring line items.
+- **Stamp & Audit trail:** Because `sales_biu_stamp` and `sales_aiu_audit` fire on `UPDATE`, setting `is_deleted = TRUE` automatically sets `stamp = 'DELETE <user> <manila_time>'` and logs `action = 'DELETE'` in `audit_log`; setting `is_deleted = FALSE` sets `stamp = 'RESTORE <user> <manila_time>'` and logs `action = 'RESTORE'`.
+
+---
+
+### 3. For Testers: Verification & Acceptance Checklist
+
+Use this checklist when testing Sales soft delete and restore (`S4-DEV-07` / `S4-TST-01` / `S4-TST-02` / `S4-TST-05`):
+
+| Test Case | Steps to Execute | Expected Result |
+|---|---|---|
+| **TC-01: Delete blocked by active line items** | Attempt to delete a sale that has 1+ active line items and 0 payments. | Delete is refused (`409 Conflict`) with message showing `N active sale line(s) and 0 active payment(s) still exist for this sale.` |
+| **TC-02: Delete blocked by active payments** | Delete all line items on a sale that still has an active payment, then attempt to delete the sale header. | Delete is refused (`409 Conflict`) with message showing `0 active sale line(s) and N active payment(s) still exist for this sale.` |
+| **TC-03: Delete succeeds once children are deleted** | Soft-delete all active line items and payments on a sale, then click Delete on the sale header. | Sale is soft-deleted (`is_deleted = true`), stamp reads `DELETE <user> <timestamp>`, and it moves to the Inactive tab. |
+| **TC-04: Delete empty draft sale** | Create a new sale header with 0 line items and 0 payments, then delete it immediately. | Delete succeeds immediately without error. |
+| **TC-05: Restore deleted sale** | On the Admin/Superadmin Inactive tab, click Restore on a soft-deleted sale. | Sale returns to the Active list (`sales_totals`), stamp reads `RESTORE <user> <timestamp>`, and `audit_log` records a `RESTORE` entry. |
+| **TC-06: Permission enforcement** | Log in as a `user` without `sales.delete` (or without `sales.detailDelete`) and attempt to delete a sale or line item. | Delete buttons are hidden and direct POST/DELETE requests return `403 Forbidden`. |
+
+---
+
+### Common errors (S4-DBA-05)
+
+| Error says | Cause |
+|---|---|
+| `Cannot delete sales row: N active related record(s) still exist.` with empty `DETAIL` | `20261116000100_sales_delete_check_detail.sql` has not been applied yet. Run `python db/migrate.py`. |
+| `Hard delete/truncate not allowed on sales.` (code `P0001`) | Code executed `DELETE FROM sales ...` instead of `UPDATE sales SET is_deleted = true ...`. |
+| `duplicate key value violates unique constraint "salesdetail_pkey"` when re-adding a deleted product to a sale | Soft-deleted line items still hold `(transno, prodcode)`. Update `is_deleted = false` (restore) and update `quantity` instead of inserting a duplicate key. |
+
+### Rules (S4-DBA-05)
+
+- **Never edit a merged migration.** Fix any future trigger changes with a new timestamped migration.
+- **Always surface `e.diag.message_detail` in the UI** so users know whether line items, payments, or both must be removed first.
+
+## END OF ADDENDUM S4-DBA-05
+
+
+---
+
+## ADDENDUM S4-DBA-06: Final DB review: rebuild from migrations, backup, docs
+
+**Task:** Final DB review: rebuild from migrations, backup, docs (`S4-DBA-06`).
+**Migration file:** None (operational verification, backup drill, and documentation sign-off).
+**For:** the **DB Admin** (executing release readiness checks), **Developers** (final database object inventory), and **Testers** (confirming clean-state baseline before `S4-TST-05` full regression and `S4-TST-06` sign-off).
+
+---
+
+### Before you start
+
+- All 27 migration files in `supabase/migrations/` (`S1-DBA-01` through `S4-DBA-05`) are merged and applied on the primary team database.
+- `RESTORE_DATABASE_URL` in your `.env` points to your **secondary scratch Supabase project** (never the primary team database)[cite: 4].
+- PostgreSQL client tools (`pg_dump` and `pg_restore`, version >= database version) are installed and on `PATH`[cite: 4].
+
+---
+
+### 1. Clean-Slate Migration Rebuild Drill (Secondary Project Only)
+
+This drill proves that any developer, tester, or grading evaluator can take an empty PostgreSQL/Supabase instance and rebuild the entire HOPE database cleanly from `supabase/migrations/` using only `python db/migrate.py`[cite: 4].
+
+#### Step 1: Safety check — confirm `RESTORE_DATABASE_URL` is NOT the primary project
+Double-check `.env` so `DATABASE_URL` and `RESTORE_DATABASE_URL` have **different Supabase project refs**[cite: 4].
+
+#### Step 2: Reset the secondary scratch database (`RESTORE_DATABASE_URL`)
+In the **secondary project's** Supabase SQL Editor, wipe `public` and `supabase_migrations`:
+```sql
+-- RUN ONLY ON THE SECONDARY SCRATCH DATABASE (RESTORE_DATABASE_URL)
+DROP SCHEMA IF EXISTS public CASCADE;
+DROP SCHEMA IF EXISTS supabase_migrations CASCADE;
+CREATE SCHEMA public;
+GRANT ALL ON SCHEMA public TO postgres;
+GRANT ALL ON SCHEMA public TO public;
+```
+
+#### Step 3: Run all 27 migrations from scratch against the secondary database
+Temporarily point `DATABASE_URL` (or pass it inline in your terminal without saving to Git) to the secondary database and run `migrate.py`:
+```bash
+# PowerShell example (session-only environment override)
+$env:DATABASE_URL = $env:RESTORE_DATABASE_URL
+python db/migrate.py status   # Expected: 27 PENDING
+python db/migrate.py          # Expected: all 27 applied cleanly in order
+python db/migrate.py status   # Expected: 27 applied, 0 PENDING
+```
+*(Close that terminal afterward or reset `$env:DATABASE_URL` so your shell returns to `.env`'s primary `DATABASE_URL`.)*
+
+---
+
+### 2. Full Schema, Security, Trigger & Data Audit Query
+
+Run this single read-only verification block in the SQL Editor (on **both** the primary database and the rebuilt secondary database) to confirm zero drift:
+
+```sql
+-- 1. Migration count (expected: 27)
+SELECT count(*) AS applied_migrations FROM supabase_migrations.schema_migrations;
+
+-- 2. Base tables with Row-Level Security enabled (expected: 17 tables, all rls_enabled = true)
+SELECT count(*) AS total_tables,
+       count(*) FILTER (WHERE rowsecurity) AS rls_enabled_tables
+FROM pg_tables
+WHERE schemaname = 'public';
+
+-- 3. Public PostgREST exposure check for anon / authenticated (expected: 0 rows)
+SELECT grantee, table_name, privilege_type
+FROM information_schema.role_table_grants
+WHERE table_schema = 'public'
+  AND grantee IN ('anon', 'authenticated');
+
+-- 4. Public PostgREST function execution check (expected: 0 rows)
+SELECT grantee, routine_name, privilege_type
+FROM information_schema.role_routine_grants
+WHERE routine_schema = 'public'
+  AND grantee IN ('anon', 'authenticated', 'PUBLIC');
+
+-- 5. Complete view inventory (expected: 19 views)
+SELECT table_name
+FROM information_schema.views
+WHERE table_schema = 'public'
+ORDER BY table_name;
+
+-- 6. Complete function inventory (expected: 11 functions)
+SELECT routine_name
+FROM information_schema.routines
+WHERE routine_schema = 'public'
+ORDER BY routine_name;
+
+-- 7. Seeded RBAC sanity check (expected: 3 roles, 5 modules, 36 permissions)
+SELECT (SELECT count(*) FROM public.role WHERE NOT is_deleted)       AS roles,
+       (SELECT count(*) FROM public.module WHERE NOT is_deleted)     AS modules,
+       (SELECT count(*) FROM public.permission WHERE NOT is_deleted) AS permissions;
+```
+
+---
+
+### 3. Automated Regression & Final Release Backup
+
+#### Step 1: Run all automated Python DB checks against the primary database
+```bash
+python db/test_audit_user.py
+python db/test_search_performance.py
+```
+**Expected:**
+- `test_audit_user.py` prints six `PASS` lines and `All checks passed.`[cite: 4]
+- `test_search_performance.py` prints four `PASS` lines (Customer search, Product price lookup, Employee search, Employee current-job lookup) and exits with code `0`[cite: 4].
+
+#### Step 2: Take a clean pre-release backup and verify restore
+```bash
+# 1. Create backup (.dump + .counts.json inside backups/)
+python db/backup_restore.py backup
+
+# 2. Restore into the secondary scratch database with --clean and verify row counts
+python db/backup_restore.py restore backups/hope_YYYYMMDD_HHMMSS.dump --yes --clean
+```
+**Expected:** Ends with `PASS  Every table has the same number of rows as the backup.`[cite: 4] Paste the terminal output (with credentials redacted) into your `S4-DBA-06` PR description.
+
+---
+
+### 4. Final Object Inventory for Developers & Testers
+
+All database views and functions available to the Flask backend at the end of Sprint 4:
+
+| Category | Object Name | Purpose |
+|---|---|---|
+| **Active Views** | `app_user_active`, `customer_active`, `department_active`, `employee_active`, `job_active`, `jobhistory_active`, `module_active`, `payment_active`, `permission_active`, `pricehist_active`, `product_active`, `role_active`, `sales_active`, `salesdetail_active`, `user_permission_active` | Soft-delete filtered (`WHERE NOT is_deleted`) base views; `app_user_active` omits `password_hash`[cite: 3]. |
+| **Domain Views** | `product_current_price`, `employee_current_job`, `salesdetail_amounts`, `sales_totals`, `sales_balances`, `customer_balances` | Computed current prices, current HR assignments, historical line amounts, sale totals, and transaction/customer balances[cite: 3]. |
+| **Report Views** | `rpt_product_master`, `rpt_active_employees`, `rpt_all_employees`, `rpt_employee_job_history` | Reports 1–4 (`reports.productMaster`, `reports.activeEmployees`, `reports.allEmployees`, `reports.empJobHistory`). |
+| **Audit View** | `audit_log_view` | Enriches `audit_log` with `action_at_manila` and `changed_fields` (`text[]`). |
+| **Domain Functions** | `price_as_of(prodcode, date)`, `employee_job_as_of(empno, date)`, `sales_total_amount(transno)`, `sales_balance_amount(transno)` | Date-effective price/job lookups and single-transaction total/balance helpers[cite: 3]. |
+| **Report & Audit Functions** | `rpt_top_customers(start, end, top_n)`, `rpt_top_products(start, end, top_n)`, `rpt_top_sales(start, end, top_n)`, `search_audit_log(...)` | Parameterized Top-N date-range reports (Reports 5–7) and filtered paginated audit log search. |
+| **Trigger & Audit Functions** | `audit_user()`, `audit_stamp(action)`, `trg_set_stamp()`, `trg_audit_log()`, `trg_check_children()`, `trg_block_hard_delete()`, `trg_protect_audit_log()` | Automatic audit trail, Manila timestamps, soft-delete child protection, and append-only enforcement[cite: 3]. |
+
+---
+
+### Release Sign-Off Checklist (Include in `S4-DBA-06` PR)
+
+- [ ] `python db/migrate.py status` shows all 27 migrations `applied` on primary DB.
+- [ ] Clean-slate rebuild of all 27 migrations succeeded on secondary scratch DB (`RESTORE_DATABASE_URL`).
+- [ ] `anon` and `authenticated` have `0` table/view/routine grants (`rowsecurity = true` on all 17 tables)[cite: 3, 4].
+- [ ] `python db/test_audit_user.py` and `python db/test_search_performance.py` both pass[cite: 4].
+- [ ] `python db/backup_restore.py backup` + `restore --yes --clean` passed row-count verification[cite: 4].
+- [ ] `DBAdminMarkDowns/DB_ADMIN_README.md` updated with Section 10 project layout and Addenda `S4-DBA-01` through `S4-DBA-06`[cite: 4].
+- [ ] `.env` and `backups/` confirmed untracked in `git status`[cite: 4].
+
+## END OF ADDENDUM S4-DBA-06
