@@ -10,7 +10,7 @@
 | Date | November 14, 2026 |
 | Evidence | 4 rendered screens, 4 template and script files |
 
-> File-name note: this review was written against `app/templates/main.html`, which has since been renamed to `app/templates/home.html` on `main`. All other referenced files (`app/templates/users.html`, `app/templates/module.html`, `app/static/js/users.js`) are unchanged. The evidence screenshots and the PDF/DOCX versions of this review are attached in `docs/` on this branch.
+> File-name note: this review was written against `app/templates/main.html`, which has since been renamed to `app/templates/home.html` on `main`. All other referenced files (`app/templates/users.html`, `app/templates/module.html`, `app/static/js/users.js`) are unchanged. The four evidence screenshots referenced below as figures live in `docs/` next to this file; the PDF and DOCX versions of this review are part of the task deliverables.
 
 ## 1. Executive Summary
 
@@ -120,6 +120,8 @@ Table 1 — Prioritized fix list (14 findings, High severity first):
 **Mapping to the sprint plan.** The plan's convention is one planned pull request per task, so the cleanest way to land this list is four small PRs: a User Management PR (F1–F7, about 2 days together), a Rights dialog PR (F8–F9), a Module page PR (F10–F11) and a Dashboard/dialog-polish PR (F12–F14). Log them in the sprint plan as a new bug-fix row (for example S1-UIX-06 "Usability fixes: built screens") so the fix list is tracked with the same discipline as feature work, and reference the finding IDs in pull-request descriptions so the retest in Section 6 can tick each one off.
 
 ## 6. Recommendations for the Remaining UIX Tasks
+
+**Status update, December 2026:** since this review was written, S1-UIX-01 (design system), S1-UIX-02 and S1-UIX-03 (wireframes) and S1-UIX-04 (hi-fi mockups) have been delivered and merged to `main`; the paragraphs below are kept as written for the record, and the fourth step — re-running this review after the fix list lands — is the one that remains open.
 
 The sprint plan shows S1-UIX-01 (design system), S1-UIX-02 and S1-UIX-03 (wireframes) and S1-UIX-04 (hi-fi mockups) as Not started, while the screens themselves are already built. That inversion is workable but should be closed deliberately rather than left to drift, in four steps.
 
