@@ -2,6 +2,8 @@
 
 > An information management website developed through four sprints as a collaborative college project.
 
+**Live Cloud Deployment:** The web application is live at [https://powerhouse-app.onrender.com](https://powerhouse-app.onrender.com) *(hosted on Render's free tier. Initial requests after 15 minutes of inactivity may take ~30–60 seconds to wake up)*.
+
 ## Overview
 
 HOPE Project is a full-stack web application that demonstrates database-driven information management, account security, role-based access, and modular web application design.
