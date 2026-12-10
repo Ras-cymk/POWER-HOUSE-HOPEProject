@@ -1,3 +1,4 @@
+import os
 from datetime import timedelta
 
 from flask import Flask, jsonify, render_template, request
@@ -19,7 +20,7 @@ def create_app():
         SECRET_KEY=SECRET_KEY,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        # Set SESSION_COOKIE_SECURE=True once the site is served over HTTPS
+        SESSION_COOKIE_SECURE=os.getenv("APP_BASE_URL", "").startswith("https://"),
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
     )
 
